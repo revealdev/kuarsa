@@ -1,6 +1,9 @@
 use kuarsa_vault::Vault;
 use serde::{Deserialize, Serialize};
-use std::{fs, io, path::{Path, PathBuf}};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 use crate::editor::Editor;
 
@@ -13,7 +16,8 @@ pub struct Preferences {
 
 impl Preferences {
     pub fn load(base: &Path) -> Self {
-        fs::read(base.join("settings.json")).ok()
+        fs::read(base.join("settings.json"))
+            .ok()
             .and_then(|s| serde_json::from_slice(&s).ok())
             .unwrap_or_default()
     }
@@ -22,7 +26,8 @@ impl Preferences {
         fs::create_dir_all(base)?;
         let file = tempfile::NamedTempFile::new_in(base)?;
         serde_json::to_writer(&file, self)?;
-        file.persist(base.join("settings.json")).map_err(|e| e.error)?;
+        file.persist(base.join("settings.json"))
+            .map_err(|e| e.error)?;
         Ok(())
     }
 }
@@ -70,9 +75,18 @@ impl Notebook {
         self.save()?;
         let mut vault = Vault::open(&root)?;
         let notes = vault.list().notes;
-        let name = notes.iter().copied().find(|p| p.as_str() == preferred)
-            .or_else(|| notes.first().copied()).cloned().unwrap_or_default();
-        self.editor.load(if name.is_empty() { "" } else { vault.read(&name)? });
+        let name = notes
+            .iter()
+            .copied()
+            .find(|p| p.as_str() == preferred)
+            .or_else(|| notes.first().copied())
+            .cloned()
+            .unwrap_or_default();
+        self.editor.load(if name.is_empty() {
+            ""
+        } else {
+            vault.read(&name)?
+        });
         self.vault = vault;
         self.prefs.root = root;
         self.prefs.note = name;
@@ -117,7 +131,11 @@ impl Notebook {
         if !copy {
             self.save()?;
         }
-        let body = if copy { self.editor.body() } else { String::new() };
+        let body = if copy {
+            self.editor.body()
+        } else {
+            String::new()
+        };
         self.vault.create(path, folder, &body)?;
         if !folder {
             self.editor.changed = None;

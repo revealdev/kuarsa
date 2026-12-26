@@ -13,12 +13,21 @@ pub const INK: Color = color!(0x172f56);
 pub const MUTED: Color = color!(0x52698e);
 pub const LINE: Color = color!(0xd7e4f7);
 pub const WHITE: Color = Color::WHITE;
-pub const BOLD: Font = Font { weight: font::Weight::Bold, ..Font::DEFAULT };
+pub const BOLD: Font = Font {
+    weight: font::Weight::Bold,
+    ..Font::DEFAULT
+};
 
 pub fn theme(_: &crate::App) -> Theme {
-    Theme::custom("Blue hour", Palette {
-        background: ICE, text: INK, primary: BLUE, ..Palette::LIGHT
-    })
+    Theme::custom(
+        "Blue hour",
+        Palette {
+            background: ICE,
+            text: INK,
+            primary: BLUE,
+            ..Palette::LIGHT
+        },
+    )
 }
 
 pub fn surface(bg: Color, radius: f32) -> container::Style {
@@ -42,7 +51,14 @@ pub fn paper(_: &Theme) -> container::Style {
 }
 
 #[derive(Clone, Copy)]
-pub enum Tone { Plain, Active, Sidebar, Selected, Primary, Search }
+pub enum Tone {
+    Plain,
+    Active,
+    Sidebar,
+    Selected,
+    Primary,
+    Search,
+}
 
 pub fn tone(kind: Tone) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
@@ -70,7 +86,9 @@ pub fn icon(name: &str, color: Color) -> iced::widget::Svg<'static> {
     let path = match name {
         "search" => "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zM15 15l6 6",
         "new" => "M12 5v14M5 12h14",
-        "folder" => "M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM3 10h18",
+        "folder" => {
+            "M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2zM3 10h18"
+        }
         "note" => "M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h4",
         "sidebar" => "M3 4h18v16H3zM9 4v16",
         "left" => "M15 5l-7 7 7 7",
@@ -87,10 +105,14 @@ pub fn icon(name: &str, color: Color) -> iced::widget::Svg<'static> {
     };
     let svg_text = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="{path}" fill="none" stroke="rgb({},{},{})" stroke-width="{}" stroke-linecap="round" stroke-linejoin="round"/></svg>"#,
-        (color.r * 255.) as u8, (color.g * 255.) as u8, (color.b * 255.) as u8,
+        (color.r * 255.) as u8,
+        (color.g * 255.) as u8,
+        (color.b * 255.) as u8,
         if name == "more" { 3.2 } else { 1.8 }
     );
-    svg(svg::Handle::from_memory(svg_text.into_bytes())).width(17).height(17)
+    svg(svg::Handle::from_memory(svg_text.into_bytes()))
+        .width(17)
+        .height(17)
 }
 
 pub struct Syntax(usize);
@@ -100,16 +122,30 @@ impl Highlighter for Syntax {
     type Highlight = Format<Font>;
     type Iterator<'a> = std::vec::IntoIter<(Range<usize>, Format<Font>)>;
 
-    fn new(_: &()) -> Self { Self(0) }
-    fn update(&mut self, _: &()) { self.0 = 0; }
-    fn current_line(&self) -> usize { self.0 }
-    fn change_line(&mut self, line: usize) { self.0 = line; }
+    fn new(_: &()) -> Self {
+        Self(0)
+    }
+    fn update(&mut self, _: &()) {
+        self.0 = 0;
+    }
+    fn current_line(&self) -> usize {
+        self.0
+    }
+    fn change_line(&mut self, line: usize) {
+        self.0 = line;
+    }
 
     fn highlight_line(&mut self, line: &str) -> Self::Iterator<'_> {
         self.0 += 1;
         let mut spans = Vec::new();
         let mut mark = |range, color, font| {
-            spans.push((range, Format { color: Some(color), font }));
+            spans.push((
+                range,
+                Format {
+                    color: Some(color),
+                    font,
+                },
+            ));
         };
         if line.starts_with('#') {
             let n = line.bytes().take_while(|&c| c == b'#').count();

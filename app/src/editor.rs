@@ -84,10 +84,16 @@ impl Editor {
         let state = self.snapshot();
         // Bound retained text for large documents.
         let mut bytes = state.text.len();
-        let keep = self.undo.iter().rev().take(99).take_while(|s| {
-            bytes += s.text.len();
-            bytes <= 8 * 1024 * 1024
-        }).count();
+        let keep = self
+            .undo
+            .iter()
+            .rev()
+            .take(99)
+            .take_while(|s| {
+                bytes += s.text.len();
+                bytes <= 8 * 1024 * 1024
+            })
+            .count();
         self.undo.drain(..self.undo.len() - keep);
         self.undo.push(state);
         self.redo.clear();
@@ -100,7 +106,11 @@ impl Editor {
     }
 
     pub fn undo(&mut self, redo: bool) {
-        let previous = if redo { self.redo.pop() } else { self.undo.pop() };
+        let previous = if redo {
+            self.redo.pop()
+        } else {
+            self.undo.pop()
+        };
         if let Some(state) = previous {
             let now = self.snapshot();
             if redo {
@@ -133,7 +143,10 @@ impl Editor {
         if selection.is_none() && self.content.cursor().selection.is_some() {
             self.content.perform(Action::Move(Motion::Left));
         }
-        self.content.move_to(Cursor { position, selection });
+        self.content.move_to(Cursor {
+            position,
+            selection,
+        });
     }
 
     pub fn jump(&mut self, line: usize) {
@@ -179,9 +192,14 @@ impl Editor {
         let boundary = cursor.selection.map_or(index, |a| offset(&s, a));
         let mut matches = s.match_indices(query).map(|(i, _)| i);
         let found = if backwards {
-            matches.filter(|&i| i < boundary.min(index)).last().or_else(|| s.rfind(query))
+            matches
+                .filter(|&i| i < boundary.min(index))
+                .last()
+                .or_else(|| s.rfind(query))
         } else {
-            matches.find(|&i| i >= boundary.max(index)).or_else(|| s.find(query))
+            matches
+                .find(|&i| i >= boundary.max(index))
+                .or_else(|| s.find(query))
         };
         if let Some(i) = found {
             self.select(position(&s, i + query.len()), Some(position(&s, i)));
@@ -192,7 +210,8 @@ impl Editor {
     pub fn target(&self) -> Option<String> {
         let s = self.content.text();
         let i = offset(&s, self.content.cursor().position);
-        let target = links(&s).find(|(start, end, _)| (*start..*end).contains(&i))
+        let target = links(&s)
+            .find(|(start, end, _)| (*start..*end).contains(&i))
             .map(|(_, _, link)| link.to_owned());
         target
     }

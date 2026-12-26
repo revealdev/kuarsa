@@ -1,6 +1,10 @@
 //! Exercise a disposable notebook and capture real Iced frames for review.
 use crate::{App, Message, Panel};
-use iced::{widget::text_editor::{Action, Edit}, window::Screenshot, Task};
+use iced::{
+    widget::text_editor::{Action, Edit},
+    window::Screenshot,
+    Task,
+};
 use std::{fs, io, time::Duration};
 
 pub struct Run {
@@ -10,12 +14,18 @@ pub struct Run {
 
 impl Run {
     pub fn new() -> Self {
-        Self { dir: tempfile::tempdir().expect("proof directory"), step: 0 }
+        Self {
+            dir: tempfile::tempdir().expect("proof directory"),
+            step: 0,
+        }
     }
 }
 
 pub fn after_draw() -> Task<Message> {
-    Task::perform(async { std::thread::sleep(Duration::from_millis(450)) }, |_| Message::Capture)
+    Task::perform(
+        async { std::thread::sleep(Duration::from_millis(450)) },
+        |_| Message::Capture,
+    )
 }
 
 impl App {
@@ -34,7 +44,9 @@ impl App {
                 assert_eq!(self.book.prefs.note, "Welcome.md");
                 let _ = self.handle(Message::Edit(Action::Edit(Edit::Insert('!'))))?;
                 self.book.save()?;
-                assert!(fs::read_to_string(self.book.prefs.root.join("Welcome.md"))?.starts_with('!'));
+                assert!(
+                    fs::read_to_string(self.book.prefs.root.join("Welcome.md"))?.starts_with('!')
+                );
                 self.book.editor.undo(false);
                 self.book.save()?;
                 let focus = self.prompt(Panel::Search);
@@ -43,12 +55,16 @@ impl App {
             }
             "search" => {
                 let results = self.results();
-                self.result = results.iter().position(|(path, line, _)| {
-                    path == "Journal/Tide pools.md" && *line > 1
-                }).expect("search result");
+                self.result = results
+                    .iter()
+                    .position(|(path, line, _)| path == "Journal/Tide pools.md" && *line > 1)
+                    .expect("search result");
                 let expected = results[self.result].1;
                 let _ = self.submit()?;
-                assert_eq!(self.book.editor.content.cursor().position.line + 1, expected);
+                assert_eq!(
+                    self.book.editor.content.cursor().position.line + 1,
+                    expected
+                );
                 self.book.navigate(false)?;
                 let _ = self.command("read")?;
                 Ok(after_draw())

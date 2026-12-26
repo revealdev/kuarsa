@@ -4,8 +4,6 @@ BIN = $(APP)/Contents/MacOS
 
 test:
 	python3 scripts/boundaries.py
-	@cargo fmt -p kuarsa -- --emit stdout
-	@echo END-FMT
 	cargo test --workspace --locked -- --nocapture
 
 app:
@@ -25,7 +23,3 @@ proof: app
 	test -s build/editor.png && test -s build/search.png && test -s build/reading.png
 	ditto -c -k --keepParent $(APP) build/Kuarsa.zip
 
-	@for view in editor search reading; do \
-		sips -s format jpeg -s formatOptions 84 -Z 1160 "build/$$view.png" --out "build/$$view.jpg" >/dev/null; \
-		echo "CAPTURE-$$view"; base64 -i "build/$$view.jpg" -b 1024; echo "END-$$view"; \
-	done

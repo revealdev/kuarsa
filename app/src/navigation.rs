@@ -34,12 +34,18 @@ impl App {
         let vault = &self.book.vault;
         if self.panel == Some(Panel::Links) {
             let needle = self.query.to_lowercase();
-            vault.backlinks(&self.book.prefs.note).into_iter()
+            vault
+                .backlinks(&self.book.prefs.note)
+                .into_iter()
                 .filter(|p| p.to_lowercase().contains(&needle))
-                .map(|p| (p.into(), 0, String::new())).collect()
+                .map(|p| (p.into(), 0, String::new()))
+                .collect()
         } else {
-            vault.search(&self.query, self.panel == Some(Panel::Search)).into_iter()
-                .map(|h| (h.path.into(), h.line, h.excerpt)).collect()
+            vault
+                .search(&self.query, self.panel == Some(Panel::Search))
+                .into_iter()
+                .map(|h| (h.path.into(), h.line, h.excerpt))
+                .collect()
         }
     }
 
@@ -50,10 +56,17 @@ impl App {
         self.query = match panel {
             Panel::Rename => self.book.prefs.note.clone(),
             Panel::Find => self.find.clone(),
-            Panel::New | Panel::Folder => self.tree.and_then(|i| self.rows().get(i).cloned())
-                .and_then(|(p, dir)| if dir { Some(format!("{p}/")) } else {
-                    p.rsplit_once('/').map(|(d, _)| format!("{d}/"))
-                }).unwrap_or_default(),
+            Panel::New | Panel::Folder => self
+                .tree
+                .and_then(|i| self.rows().get(i).cloned())
+                .and_then(|(p, dir)| {
+                    if dir {
+                        Some(format!("{p}/"))
+                    } else {
+                        p.rsplit_once('/').map(|(d, _)| format!("{d}/"))
+                    }
+                })
+                .unwrap_or_default(),
             _ => String::new(),
         };
         operation::focus("query")
@@ -61,7 +74,9 @@ impl App {
 
     pub fn submit(&mut self) -> io::Result<Task<Message>> {
         use Panel::*;
-        let Some(panel) = self.panel else { return Ok(Task::none()) };
+        let Some(panel) = self.panel else {
+            return Ok(Task::none());
+        };
         let mut name = self.query.trim().to_owned();
         match panel {
             Files | Search | Links => {
@@ -121,12 +136,21 @@ impl App {
             self.focus_panel_off();
         }
         match action {
-            "open" => return Ok(Task::perform(async {
-                rfd::AsyncFileDialog::new().set_title("Open vault").pick_folder().await
-                    .map(|f| f.path().to_owned())
-            }, Message::Open)),
+            "open" => {
+                return Ok(Task::perform(
+                    async {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Open vault")
+                            .pick_folder()
+                            .await
+                            .map(|f| f.path().to_owned())
+                    },
+                    Message::Open,
+                ))
+            }
             "refresh" => {
-                self.book.open(self.book.prefs.root.clone(), &self.book.prefs.note.clone())?;
+                self.book
+                    .open(self.book.prefs.root.clone(), &self.book.prefs.note.clone())?;
                 return Ok(self.selected());
             }
             "close" => return self.handle(Message::Close),
@@ -179,14 +203,21 @@ impl App {
             "sidebar" => self.hidden = !self.hidden,
             "tree" => {
                 self.hidden = false;
-                self.tree = Some(self.rows().iter().position(|(p, _)| p == &self.book.prefs.note).unwrap_or(0));
+                self.tree = Some(
+                    self.rows()
+                        .iter()
+                        .position(|(p, _)| p == &self.book.prefs.note)
+                        .unwrap_or(0),
+                );
                 return Ok(operation::focus("tree"));
             }
             "editor" => self.reading = None,
             "reveal" => {
                 #[cfg(target_os = "macos")]
-                std::process::Command::new("open").arg("-R")
-                    .arg(self.book.vault.location(&self.book.prefs.note, true)?).spawn()?;
+                std::process::Command::new("open")
+                    .arg("-R")
+                    .arg(self.book.vault.location(&self.book.prefs.note, true)?)
+                    .spawn()?;
             }
             _ => return Ok(Task::none()),
         }
@@ -197,7 +228,13 @@ impl App {
         if let Event::ModifiersChanged(modifiers) = &event {
             self.modifiers = *modifiers;
         }
-        let Event::KeyPressed { key, modified_key, modifiers, .. } = event else {
+        let Event::KeyPressed {
+            key,
+            modified_key,
+            modifiers,
+            ..
+        } = event
+        else {
             return Ok(Task::none());
         };
         let key_name = match modified_key.as_ref() {
@@ -214,7 +251,7 @@ impl App {
         if let Some(panel) = self.panel {
             let delta = match key_name {
                 "esc" => return self.handle(Message::Cancel),
-                "enter" if panel == Panel::Trash => return self.submit(),
+                "enter" if !matches!(panel, Panel::Menu | Panel::Help) => return self.submit(),
                 "down" => 1,
                 "up" => -1,
                 "j" if modifiers.control() => 1,
@@ -222,8 +259,7 @@ impl App {
                 _ => 0,
             };
             if delta != 0 && matches!(panel, Panel::Search | Panel::Files | Panel::Links) {
-                self.result = self.result.saturating_add_signed(delta)
-                    .min(self.results().len().saturating_sub(1));
+                return self.handle(Message::MoveResult(delta));
             }
             return Ok(Task::none());
         }
@@ -242,9 +278,13 @@ impl App {
                 format!("ctrl-{key_name}")
             } else {
                 match key_name {
-                    "up" => "k", "down" => "j", "left" => "h", "right" => "l",
+                    "up" => "k",
+                    "down" => "j",
+                    "left" => "h",
+                    "right" => "l",
                     other => other,
-                }.into()
+                }
+                .into()
             };
             let action = self.book.editor.key(&key);
             return self.command(&action);
@@ -258,17 +298,25 @@ impl App {
         let i = self.tree.unwrap_or(0).min(last);
         let first_g = self.first_g;
         self.first_g = key == "g" && !first_g;
-        if key == "esc" { return self.command("editor"); }
-        if key == "a" { return self.command("new"); }
-        let Some((path, dir)) = rows.get(i) else { return Ok(Task::none()) };
+        if key == "esc" {
+            return self.command("editor");
+        }
+        if key == "a" {
+            return self.command("new");
+        }
+        let Some((path, dir)) = rows.get(i) else {
+            return Ok(Task::none());
+        };
         let folded = self.collapsed.contains(path);
         let next = match key {
             "j" | "down" => (i + 1).min(last),
             "k" | "up" => i.saturating_sub(1),
             "G" => last,
             "g" if first_g => 0,
-            "h" | "left" if !*dir || folded => path.rsplit_once('/')
-                .and_then(|(p, _)| rows.iter().position(|(a, _)| a == p)).unwrap_or(i),
+            "h" | "left" if !*dir || folded => path
+                .rsplit_once('/')
+                .and_then(|(p, _)| rows.iter().position(|(a, _)| a == p))
+                .unwrap_or(i),
             "right" | "l" if *dir && !folded => (i + 1).min(last),
             "h" | "left" | "l" | "right" | "enter" if *dir => {
                 return self.handle(Message::Toggle(path.clone()));
@@ -277,26 +325,49 @@ impl App {
             _ => i,
         };
         self.tree = Some(next);
-        Ok(operation::scroll_to("tree", operation::AbsoluteOffset {
-            x: Some(0.0), y: Some((next.saturating_sub(4) * 34) as f32),
-        }))
+        Ok(operation::scroll_to(
+            "tree",
+            operation::AbsoluteOffset {
+                x: Some(0.0),
+                y: Some((next.saturating_sub(4) * 34) as f32),
+            },
+        ))
     }
 }
 
 pub fn shortcut(key: &Key, modifiers: Modifiers, vim: bool) -> Option<&'static str> {
-    let Key::Character(c) = key.as_ref() else { return None };
-    if !modifiers.command() || (vim && modifiers.control() && matches!(c, "r" | "o" | "i" | "h" | "u" | "d")) {
+    let Key::Character(c) = key.as_ref() else {
+        return None;
+    };
+    if !modifiers.command()
+        || (vim && modifiers.control() && matches!(c, "r" | "o" | "i" | "h" | "u" | "d"))
+    {
         return None;
     }
     Some(match (c, modifiers.shift()) {
-        ("n", true) => "folder", ("n", _) => "new", ("o", _) => "open",
-        ("p", _) => "files", ("f", true) => "search", ("f", _) => "find",
-        ("g", _) => "next", ("e", _) => "read", ("b", true) => "links",
-        ("[", _) => "back", ("]", _) => "forward", ("1", _) => "tree",
-        ("2", _) => "editor", ("s", true) => "copy", ("s", _) => "save",
-        ("r", _) => "refresh", (",", _) => "vim", ("/", _) => "help",
-        ("\\", _) => "sidebar", ("z", true) => "redo", ("z", _) => "undo",
-        ("q", _) => "close", _ => return None,
+        ("n", true) => "folder",
+        ("n", _) => "new",
+        ("o", _) => "open",
+        ("p", _) => "files",
+        ("f", true) => "search",
+        ("f", _) => "find",
+        ("g", _) => "next",
+        ("e", _) => "read",
+        ("b", true) => "links",
+        ("[", _) => "back",
+        ("]", _) => "forward",
+        ("1", _) => "tree",
+        ("2", _) => "editor",
+        ("s", true) => "copy",
+        ("s", _) => "save",
+        ("r", _) => "refresh",
+        (",", _) => "vim",
+        ("/", _) => "help",
+        ("\\", _) => "sidebar",
+        ("z", true) => "redo",
+        ("z", _) => "undo",
+        ("q", _) => "close",
+        _ => return None,
     })
 }
 
@@ -311,4 +382,49 @@ fn render(source: &str) -> markdown::Content {
     }
     output.push_str(&source[prev..]);
     markdown::Content::parse(&output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::starter;
+
+    #[test]
+    fn collapsed_tree_and_history_preserve_the_requested_note() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut app = App {
+            base: dir.path().to_owned(),
+            ..App::default()
+        };
+        app.book.open(starter(dir.path())?, "Welcome.md")?;
+        let _ = app.handle(Message::Toggle("Journal".into()))?;
+        assert!(!app.rows().iter().any(|(p, _)| p.starts_with("Journal/")));
+        let _ = app.handle(Message::Follow("Tide pools|the coast".into()))?;
+        assert_eq!(app.book.prefs.note, "Journal/Tide pools.md");
+        assert!(!app.collapsed.contains("Journal"));
+        let _ = app.command("back")?;
+        assert_eq!(app.book.prefs.note, "Welcome.md");
+        let _ = app.command("forward")?;
+        assert_eq!(app.book.prefs.note, "Journal/Tide pools.md");
+        Ok(())
+    }
+
+    #[test]
+    fn search_opens_the_matching_line_and_preserves_vim_mode() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut app = App {
+            base: dir.path().to_owned(),
+            ..App::default()
+        };
+        app.book.open(starter(dir.path())?, "Welcome.md")?;
+        let _ = app.command("vim")?;
+        let _ = app.command("search")?;
+        let _ = app.handle(Message::Query("ochre".into()))?;
+        let _ = app.submit()?;
+        assert_eq!(app.book.prefs.note, "Journal/Tide pools.md");
+        assert_eq!(app.book.editor.content.cursor().position.line, 2);
+        assert!(app.book.prefs.vim);
+        assert_eq!(app.book.editor.mode, "NORMAL");
+        Ok(())
+    }
 }

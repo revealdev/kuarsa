@@ -1,12 +1,12 @@
 # Kuarsa
 
-A local Markdown notebook for macOS 14 and later, built with Rust and AppKit.
+A local Markdown notebook built with [Iced](https://iced.rs) and Rust.
 Open a folder, write in plain text and connect notes with `[[wiki links]]`.
 Vim mode is optional and starts off.
 
-![Kuarsa editing a note on macOS](docs/editor.jpg)
+![Iced editor with a blue file tree and Markdown highlighting](docs/editor.jpg)
 
-## Run on your Mac
+## Run on macOS 14 or later
 
 Install Xcode Command Line Tools, a recent stable Rust toolchain and Python 3.
 From a checkout, run
@@ -16,15 +16,26 @@ make test
 make run
 ```
 
+For a development window, use `cargo run --locked -p kuarsa`. On Linux this
+requires an X11 or Wayland session and a desktop portal for folder selection.
+The downloadable bundle targets macOS.
+
 `make app` creates an ad hoc signed `build/Kuarsa.app` for the build machine's
 architecture. You can copy it to Applications. This development build is
 not notarized.
 
 On first launch Kuarsa creates a small editable **Field Notes** vault in
 `~/Library/Application Support/Kuarsa`. Open a different folder with **⌘O**.
-Kuarsa remembers the folder, last note and Vim preference in macOS defaults.
+Kuarsa remembers the folder, last note and Vim preference
+in `settings.json` next to Field Notes. When upgrading from the AppKit
+prototype, reopen your own vault once. Existing Markdown stays in place.
 
 ## Daily use
+
+Use the **+** in the sidebar to start a note. The **…** menu holds vault
+and note actions. Select **Read** for formatted Markdown and clickable links.
+On Linux, use Ctrl for ⌘. In Vim Normal mode, Ctrl-O and Ctrl-R are Vim
+commands, so use the toolbar to open or refresh a vault.
 
 | Shortcut | Action |
 | --- | --- |
@@ -47,11 +58,11 @@ path. Use the full vault-relative name to disambiguate. Following a missing
 link opens a creation prompt. The reading view handles headings, emphasis,
 lists, tasks, quotes, code and wiki links. It implements a Markdown subset.
 
-![Searching the vault](docs/search.jpg)
+![Reading Field Notes in Kuarsa](docs/reading.jpg)
 
 ## Vim mode
 
-Check **Vim mode** below the file tree. In Normal mode, tap Space and
+Switch on **Vim mode** below the file tree. In Normal mode, tap Space and
 then the following keys in order. Escape cancels a pending sequence.
 
 | Keys | Action |
@@ -85,7 +96,7 @@ This is a built-in subset of Vim. It does not load a vimrc or plugins.
   contents with the file on disk before atomic replacement. If that check
   fails, use **Save a Copy** to keep both versions. Concurrent writers can
   still race the final replacement. Keep backups of important notes.
-- Use the File menu to rename, move or trash the current note. Wiki links are plain text
+- Use the **…** menu to rename, move or trash the current note. Wiki links are plain text
   and are not rewritten automatically. Sync is up to your folder provider.
 
 ## Development
@@ -94,14 +105,19 @@ This is a built-in subset of Vim. It does not load a vimrc or plugins.
 | --- | --- |
 | `core/vault` | Filesystem, search index and wiki link resolution |
 | `core/modal` | Vim state, grapheme motions and UTF-16 edit effects |
-| `core/bridge` | JSON commands and C ABI ownership |
-| `macos` | AppKit window, editing, reading, menus and navigation |
+| `app/src/editor.rs` | Iced text editing, cursor conversion, undo and redo |
+| `app/src/notebook.rs` | Vault sessions, starter notes, save and recovery |
+| `app/src/navigation.rs` | Commands, search, Markdown and keyboard routing |
+| `app/src/view.rs`, `appearance.rs` | Iced widgets, colors and syntax highlights |
+| `macos`, `scripts/icon.swift` | Bundle metadata and build-time Dock icon generation |
 
-The two feature crates are independent. Only the bridge links them.
-`scripts/boundaries.py` checks the local Cargo dependency graph and confines
-native C calls to `Core.swift`. Run `make test` for those checks and the
-portable Rust tests. Run `make proof` on a logged-in Mac to exercise a
-disposable vault and capture live views in `build/`. The Native checks
-workflow also uploads the screenshots and app bundle as a review artifact.
+Only the app crate depends on both feature crates. `make test` verifies
+the local Cargo graph, rejects Iced dependencies in the feature crates
+and runs the workspace tests.
+
+On a logged-in Mac, `make proof` runs an isolated Iced window with a
+temporary vault. It edits and saves a note, verifies a search jump and
+captures the editor, search and reading views in `build/`. The macOS CI
+job uploads those PNGs and a zipped development build.
 
 Licensed under [GPLv3](LICENSE).

@@ -28,7 +28,18 @@ fn main() -> iced::Result {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Panel {
-    Files, Search, Links, Find, New, Folder, Copy, Rename, Trash, Help, Menu, Ex,
+    Files,
+    Search,
+    Links,
+    Find,
+    New,
+    Folder,
+    Copy,
+    Rename,
+    Trash,
+    Help,
+    Menu,
+    Ex,
 }
 
 #[derive(Debug, Clone)]
@@ -38,6 +49,7 @@ enum Message {
     Command(&'static str),
     Prompt(Panel),
     Query(String),
+    MoveResult(isize),
     Submit,
     Cancel,
     Open(Option<PathBuf>),
@@ -70,11 +82,23 @@ struct App {
 
 impl App {
     fn new() -> (Self, Task<Message>) {
-        let proof = std::env::args().any(|a| a == "--proof").then(proof::Run::new);
-        let base = proof.as_ref().map(|p| p.dir.path().to_owned())
-            .unwrap_or_else(|| dirs::data_dir().expect("No user data directory").join("Kuarsa"));
+        let proof = std::env::args()
+            .any(|a| a == "--proof")
+            .then(proof::Run::new);
+        let base = proof
+            .as_ref()
+            .map(|p| p.dir.path().to_owned())
+            .unwrap_or_else(|| {
+                dirs::data_dir()
+                    .expect("No user data directory")
+                    .join("Kuarsa")
+            });
         let prefs = Preferences::load(&base);
-        let mut app = App { base, proof, ..Self::default() };
+        let mut app = App {
+            base,
+            proof,
+            ..Self::default()
+        };
         app.book.prefs.vim = prefs.vim;
         let (root, note) = if prefs.root.as_os_str().is_empty() {
             (starter(&app.base), "Welcome.md")
@@ -108,6 +132,7 @@ impl App {
     fn update(&mut self, message: Message) -> Task<Message> {
         match self.handle(message) {
             Ok(task) => task,
+            Err(e) if self.proof.is_some() => panic!("Capture failed: {e}"),
             Err(e) => {
                 self.error = Some(e.to_string());
                 Task::none()
@@ -124,7 +149,12 @@ impl App {
 
     fn selected(&mut self) -> Task<Message> {
         self.reading = None;
-        self.error = self.book.prefs.store(&self.base).err().map(|e| e.to_string());
+        self.error = self
+            .book
+            .prefs
+            .store(&self.base)
+            .err()
+            .map(|e| e.to_string());
         for (i, _) in self.book.prefs.note.match_indices('/') {
             self.collapsed.remove(&self.book.prefs.note[..i]);
         }
@@ -141,6 +171,13 @@ impl App {
                 self.query = s;
                 self.result = 0;
                 self.error = None;
+            }
+            MoveResult(delta) => {
+                self.result = self
+                    .result
+                    .saturating_add_signed(delta)
+                    .min(self.results().len().saturating_sub(1));
+                return Ok(operation::focus("query"));
             }
             Cancel => {
                 self.error = None;
@@ -182,7 +219,12 @@ impl App {
             }
             Edit(_) => {}
             Tick => {
-                if self.book.editor.changed.is_some_and(|t| t.elapsed() >= Duration::from_millis(650)) {
+                if self
+                    .book
+                    .editor
+                    .changed
+                    .is_some_and(|t| t.elapsed() >= Duration::from_millis(650))
+                {
                     self.book.save()?;
                 }
             }

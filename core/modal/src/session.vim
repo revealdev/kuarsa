@@ -20,6 +20,7 @@ endfunction
 function! s:baseline() abort
   if &buftype ==# '' && filereadable(expand('%:p'))
     let b:kuarsa_file = expand('%:p')
+    let b:kuarsa_real = resolve(b:kuarsa_file)
     let b:kuarsa_base = readfile(b:kuarsa_file, 'b')
   endif
 endfunction
@@ -31,7 +32,7 @@ function! s:save(path) abort
   if &buftype !=# '' || expand('%:p') !=# a:path || get(b:, 'kuarsa_file', '') !=# a:path
     throw 'Use :write to save this Vim buffer before switching notes.'
   endif
-  if !filereadable(a:path) || readfile(a:path, 'b') !=# b:kuarsa_base
+  if !filereadable(a:path) || resolve(a:path) !=# b:kuarsa_real || readfile(a:path, 'b') !=# b:kuarsa_base
     throw 'Changed on disk. Save a copy to keep your Vim edits.'
   endif
   silent update
@@ -58,11 +59,6 @@ function! s:request(timer) abort
         normal! zv
       endif
       redraw!
-    elseif req.op ==# 'reload'
-      if &modified
-        throw 'Save your Vim edits before reloading.'
-      endif
-      edit
     else
       call s:save(req.path)
       if req.op ==# 'finish' && !empty(getbufinfo({'bufmodified': 1}))

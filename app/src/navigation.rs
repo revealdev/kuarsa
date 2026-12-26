@@ -1,8 +1,8 @@
+use crate::terminal::{self, Input};
 use crate::{App, Message, Panel};
 use iced::keyboard::{key::Named, Event, Key, Modifiers};
 use iced::widget::operation;
 use iced::Task;
-use crate::terminal::{self, Input};
 use std::{collections::BTreeMap, io};
 
 pub type Entry = (String, bool);
@@ -99,7 +99,9 @@ impl App {
                 if panel == Copy && self.terminal.is_some() {
                     let body = self.terminal.as_mut().unwrap().session.copy()?;
                     self.book.vault.create(&name, false, &body)?;
-                    self.error = Some(format!("Saved {name}. Use :e! to discard the conflicted buffer."));
+                    self.error = Some(format!(
+                        "Saved {name}. Use :e! to discard the conflicted buffer."
+                    ));
                     return Ok(self.focus());
                 }
                 self.flush_vim(panel == Rename)?;
@@ -169,7 +171,11 @@ impl App {
             "links" => return Ok(self.prompt(Links)),
             "find" | "next" | "previous" if self.terminal.is_some() => {
                 self.reading = None;
-                let key = match action { "find" => "/", "next" => "n", _ => "N" };
+                let key = match action {
+                    "find" => "/",
+                    "next" => "n",
+                    _ => "N",
+                };
                 return self.terminal_input(Input::Keys(key.into()));
             }
             "find" => return Ok(self.prompt(Find)),
@@ -256,8 +262,14 @@ impl App {
         else {
             return Ok(Task::none());
         };
-        if self.terminal.is_some() && self.panel.is_none() && self.tree.is_none() && self.reading.is_none() {
-            if modifiers.logo() || (cfg!(not(target_os = "macos")) && modifiers.control() && modifiers.shift()) {
+        if self.terminal.is_some()
+            && self.panel.is_none()
+            && self.tree.is_none()
+            && self.reading.is_none()
+        {
+            if modifiers.logo()
+                || (cfg!(not(target_os = "macos")) && modifiers.control() && modifiers.shift())
+            {
                 if key.as_ref() == Key::Character("v") {
                     return Ok(iced::clipboard::read().map(|s| Message::Terminal(Input::Paste(s))));
                 }
@@ -307,6 +319,25 @@ impl App {
     }
 
     fn tree_key(&mut self, key: &str) -> io::Result<Task<Message>> {
+        if self.book.prefs.vim {
+            if let Some(mut prefix) = self.tree_prefix.take() {
+                prefix.push_str(key);
+                for &(keys, action) in kuarsa_modal::LEADER {
+                    if keys == prefix {
+                        return self.command(action);
+                    }
+                    if keys.starts_with(prefix.as_str()) {
+                        self.tree_prefix = Some(prefix);
+                        break;
+                    }
+                }
+                return Ok(Task::none());
+            }
+            if key == " " {
+                self.tree_prefix = Some(String::new());
+                return Ok(Task::none());
+            }
+        }
         let rows = self.rows();
         let last = rows.len().saturating_sub(1);
         let i = self.tree.unwrap_or(0).min(last);
@@ -424,6 +455,11 @@ mod tests {
         assert_eq!(app.book.editor.content.cursor().position.line, 2);
         assert!(app.book.prefs.vim);
         assert!(app.terminal.is_some());
+        let _ = app.command("tree")?;
+        for key in [" ", "w", "l"] {
+            let _ = app.tree_key(key)?;
+        }
+        assert!(app.tree.is_none());
         Ok(())
     }
 }

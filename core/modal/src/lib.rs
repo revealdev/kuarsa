@@ -62,7 +62,12 @@ pub struct Session {
 }
 
 fn pty_size(rows: u16, cols: u16) -> PtySize {
-    PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }
+    PtySize {
+        rows,
+        cols,
+        pixel_width: 0,
+        pixel_height: 0,
+    }
 }
 
 impl Session {
@@ -79,33 +84,57 @@ impl Session {
         startup.push_str(&format!("call cursor({line}, {column})\n"));
         let script = dir.path().join("session.vim");
         fs::write(&script, startup)?;
-        let pair = native_pty_system().openpty(pty_size(24, 80)).map_err(io::Error::other)?;
+        let pair = native_pty_system()
+            .openpty(pty_size(24, 80))
+            .map_err(io::Error::other)?;
         let mut cmd = CommandBuilder::new("vim");
         cmd.cwd(root);
         cmd.env("TERM", "xterm-256color");
         cmd.env("KUARSA_SESSION", dir.path());
-        cmd.args(["-N", "-u", "NONE", "-U", "NONE", "-i", "NONE", "-n", "-X",
-            "--noplugin", "--cmd", "set nomodeline noexrc t_RV= t_u7=", "-S"]);
+        cmd.args([
+            "-N",
+            "-u",
+            "NONE",
+            "-U",
+            "NONE",
+            "-i",
+            "NONE",
+            "-n",
+            "-X",
+            "--noplugin",
+            "--cmd",
+            "set nomodeline noexrc t_RV= t_u7=",
+            "-S",
+        ]);
         cmd.arg(script);
         cmd.arg("--");
         cmd.arg(note);
         let mut output = pair.master.try_clone_reader().map_err(io::Error::other)?;
         let input = pair.master.take_writer().map_err(io::Error::other)?;
-        let child = pair.slave.spawn_command(cmd)
-            .map_err(|e| io::Error::other(format!("Could not start Vim 9. Check your PATH. {e}")))?;
+        let child = pair.slave.spawn_command(cmd).map_err(|e| {
+            io::Error::other(format!("Could not start Vim 9. Check your PATH. {e}"))
+        })?;
         drop(pair.slave);
         let parser = Arc::new(Mutex::new(vt100::Parser::new(24, 80, 0)));
         let screen = parser.clone();
         thread::spawn(move || {
             let mut data = [0; 8192];
             while let Ok(n) = output.read(&mut data) {
-                if n == 0 { break; }
+                if n == 0 {
+                    break;
+                }
                 screen.lock().unwrap().process(&data[..n]);
             }
         });
         let mut session = Self {
-            dir, child, input, master: pair.master, parser, events,
-            partial: String::new(), seq: 0,
+            dir,
+            child,
+            input,
+            master: pair.master,
+            parser,
+            events,
+            partial: String::new(),
+            seq: 0,
         };
         session.request("ready", note, 0, 0)?;
         Ok(session)
@@ -118,7 +147,9 @@ impl Session {
     pub fn resize(&mut self, rows: u16, cols: u16) -> io::Result<()> {
         let mut parser = self.parser.lock().unwrap();
         if parser.screen().size() != (rows, cols) {
-            self.master.resize(pty_size(rows, cols)).map_err(io::Error::other)?;
+            self.master
+                .resize(pty_size(rows, cols))
+                .map_err(io::Error::other)?;
             parser.set_size(rows, cols);
         }
         Ok(())
@@ -135,10 +166,15 @@ impl Session {
 
     pub fn events(&mut self) -> io::Result<Vec<Event>> {
         self.events.read_to_string(&mut self.partial)?;
-        let Some(end) = self.partial.rfind('\n') else { return Ok(Vec::new()) };
+        let Some(end) = self.partial.rfind('\n') else {
+            return Ok(Vec::new());
+        };
         let tail = self.partial.split_off(end + 1);
         let frames = std::mem::replace(&mut self.partial, tail);
-        frames.lines().map(|s| serde_json::from_str(s).map_err(io::Error::other)).collect()
+        frames
+            .lines()
+            .map(|s| serde_json::from_str(s).map_err(io::Error::other))
+            .collect()
     }
 
     pub fn open(&mut self, path: &Path, line: usize) -> io::Result<()> {
@@ -146,11 +182,8 @@ impl Session {
     }
 
     pub fn save(&mut self, path: &Path, finish: bool) -> io::Result<()> {
-        self.request(if finish { "finish" } else { "save" }, path, 0, 0).map(drop)
-    }
-
-    pub fn reload(&mut self, path: &Path) -> io::Result<()> {
-        self.request("reload", path, 0, 0).map(drop)
+        self.request(if finish { "finish" } else { "save" }, path, 0, 0)
+            .map(drop)
     }
 
     pub fn copy(&mut self) -> io::Result<String> {
@@ -161,27 +194,40 @@ impl Session {
     fn request(&mut self, op: &str, path: &Path, line: usize, column: usize) -> io::Result<String> {
         let dir = self.dir.path();
         self.seq += 1;
-        let req = Request { id: self.seq, op, path, line, column };
+        let req = Request {
+            id: self.seq,
+            op,
+            path,
+            line,
+            column,
+        };
         let request = dir.join("request");
         let reply = dir.join("reply");
         fs::write(dir.join("request.tmp"), serde_json::to_vec(&req)?)?;
         fs::rename(dir.join("request.tmp"), &request)?;
-        let deadline = Instant::now() + Duration::from_millis(if op == "ready" { 3500 } else { 800 });
+        let deadline =
+            Instant::now() + Duration::from_millis(if op == "ready" { 3500 } else { 800 });
         while Instant::now() < deadline {
             if let Some(status) = self.child.try_wait()? {
-                return Err(io::Error::other(format!("Vim exited ({status}). Check Vim 9 with +timers.")));
+                return Err(io::Error::other(format!(
+                    "Vim exited ({status}). Check Vim 9 with +timers."
+                )));
             }
             if let Ok(bytes) = fs::read(&reply) {
                 let result: Reply = serde_json::from_slice(&bytes)?;
                 if result.id == self.seq {
-                    if !result.error.is_empty() { return Err(io::Error::other(result.error)); }
+                    if !result.error.is_empty() {
+                        return Err(io::Error::other(result.error));
+                    }
                     return Ok(result.text);
                 }
             }
             thread::sleep(Duration::from_millis(5));
         }
         let _ = fs::remove_file(request);
-        Err(io::Error::other("Vim is busy. Finish the current command and retry."))
+        Err(io::Error::other(
+            "Vim is busy. Finish the current command and retry.",
+        ))
     }
 }
 

@@ -79,7 +79,8 @@ impl App {
             "markdown" => {
                 let _ = self.command("vim")?;
                 let vim = self.terminal.as_mut().unwrap();
-                vim.session.send(b":%s/West reef/South reef/g\r:w\r:vsplit\r")?;
+                vim.session
+                    .send(b":%s/West reef/South reef/g\r:w\r:vsplit\r")?;
                 Ok(after_draw())
             }
             "vim" => {

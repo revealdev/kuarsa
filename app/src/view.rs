@@ -1,8 +1,8 @@
 use crate::appearance::*;
 use crate::{navigation::shortcut, App, Message, Panel};
 use iced::widget::{
-    button, center, column, container, mouse_area, opaque, row, scrollable, space, stack,
-    svg, text, text_editor, text_input, toggler, tooltip, Column, Space,
+    button, center, column, container, mouse_area, opaque, row, scrollable, space, stack, svg,
+    text, text_editor, text_input, toggler, tooltip, Column, Space,
 };
 use iced::{color, Center, Color, Element, Fill, Font};
 use Message::{Command, Prompt};
@@ -288,14 +288,9 @@ impl App {
         let mut status = row![].align_y(Center).spacing(10);
         if self.book.prefs.vim {
             status = status.push(
-                container(
-                    text("VIM")
-                        .font(Font::MONOSPACE)
-                        .size(11)
-                        .color(BLUE),
-                )
-                .padding([4, 7])
-                .style(|_| surface(ICE, 5.)),
+                container(text("VIM").font(Font::MONOSPACE).size(11).color(BLUE))
+                    .padding([4, 7])
+                    .style(|_| surface(ICE, 5.)),
             );
         }
         status = status.push(
@@ -321,18 +316,15 @@ impl App {
             );
         }
         status = status.push(space::horizontal());
-        let dirty = editor.changed.is_some() || self.terminal.as_ref().is_some_and(|v| v.dirty.is_some());
+        let dirty =
+            editor.changed.is_some() || self.terminal.as_ref().is_some_and(|v| v.dirty.is_some());
         if !dirty {
             status = status.push(icon("check", BLUE));
         }
         status = status.push(
-            text(if dirty {
-                "Unsaved"
-            } else {
-                "Saved"
-            })
-            .size(13)
-            .color(MUTED),
+            text(if dirty { "Unsaved" } else { "Saved" })
+                .size(13)
+                .color(MUTED),
         );
         let sheet = container(column![
             container(title).padding([16, 24]),
@@ -487,7 +479,12 @@ impl App {
                 .align_y(Center);
                 if total > 5 {
                     footer = footer
-                        .push(tool("left", "Previous results", Message::MoveResult(-5), false))
+                        .push(tool(
+                            "left",
+                            "Previous results",
+                            Message::MoveResult(-5),
+                            false,
+                        ))
                         .push(tool("right", "Next results", Message::MoveResult(5), false));
                 }
                 body = body.push(line()).push(footer);
@@ -513,7 +510,11 @@ impl App {
                             label("Move to Trash", Prompt(Trash), Tone::Plain),
                         ]);
                     if self.reading.is_some() {
-                        body = body.push(label("Open HTML in browser", Message::Reader(crate::reader::Input::Browser), Tone::Plain));
+                        body = body.push(label(
+                            "Open HTML in browser",
+                            Message::Reader(crate::reader::Input::Browser),
+                            Tone::Plain,
+                        ));
                     }
                     #[cfg(target_os = "macos")]
                     {

@@ -1,9 +1,9 @@
 mod appearance;
 mod navigation;
 mod proof;
-mod view;
-mod terminal;
 mod reader;
+mod terminal;
+mod view;
 
 use iced::widget::{operation, text_editor};
 use iced::{event, keyboard, time, window, Size, Subscription, Task};
@@ -78,6 +78,7 @@ struct App {
     collapsed: HashSet<String>,
     tree: Option<usize>,
     first_g: bool,
+    tree_prefix: Option<String>,
     reading: Option<reader::Reader>,
     terminal: Option<terminal::Terminal>,
     modifiers: keyboard::Modifiers,
@@ -135,11 +136,17 @@ impl App {
             Subscription::none()
         };
         let frames = if self.terminal.is_some() {
-            time::every(Duration::from_millis(33)).map(|_| Message::Terminal(terminal::Input::Frame))
+            time::every(Duration::from_millis(33))
+                .map(|_| Message::Terminal(terminal::Input::Frame))
         } else {
             Subscription::none()
         };
-        Subscription::batch([keys, frames, tick, window::close_requests().map(|_| Message::Close)])
+        Subscription::batch([
+            keys,
+            frames,
+            tick,
+            window::close_requests().map(|_| Message::Close),
+        ])
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -157,6 +164,7 @@ impl App {
         self.panel = None;
         self.tree = None;
         self.first_g = false;
+        self.tree_prefix = None;
         operation::focus("editor")
     }
 

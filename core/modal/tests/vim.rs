@@ -1,10 +1,16 @@
 use kuarsa_modal::{Session, LEADER};
-use std::{fs, io, time::{Duration, Instant}};
+use std::{
+    fs, io,
+    time::{Duration, Instant},
+};
 
 fn wait(mut condition: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !condition() {
-        assert!(Instant::now() < deadline, "Vim did not reach expected state");
+        assert!(
+            Instant::now() < deadline,
+            "Vim did not reach expected state"
+        );
         std::thread::sleep(Duration::from_millis(25));
     }
 }
@@ -54,7 +60,12 @@ fn host_navigation_keeps_registers_and_checks_hidden_edits() -> io::Result<()> {
     fs::write(&second, "sea\n")?;
     let mut vim = Session::launch(dir.path(), &first, 1, 3)?;
     vim.send(b"gf")?;
-    wait(|| vim.events().unwrap().iter().any(|event| event.0 == "follow:Tide pools|shore"));
+    wait(|| {
+        vim.events()
+            .unwrap()
+            .iter()
+            .any(|event| event.0 == "follow:Tide pools|shore")
+    });
     vim.send(b"\"ayy:echo 'yanked'\r")?;
     wait(|| vim.screen().contents().contains("yanked"));
     vim.open(&second, 1)?;
@@ -63,5 +74,22 @@ fn host_navigation_keeps_registers_and_checks_hidden_edits() -> io::Result<()> {
     vim.open(&first, 1)?;
     assert!(vim.save(&first, true).is_err());
     assert_eq!(fs::read_to_string(&second)?, "sea\n");
+    Ok(())
+}
+
+#[test]
+fn block_insert_undo_and_redo() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("block.md");
+    fs::write(&file, "a\nb\nc\n")?;
+    let mut vim = Session::launch(dir.path(), &file, 1, 1)?;
+    vim.send(b"\x16jI#\x1b")?;
+    wait(|| vim.copy().is_ok_and(|s| s == "#a\n#b\nc\n"));
+    vim.send(b"u")?;
+    wait(|| vim.copy().is_ok_and(|s| s == "a\nb\nc\n"));
+    vim.send(b"\x12")?;
+    wait(|| vim.copy().is_ok_and(|s| s == "#a\n#b\nc\n"));
+    vim.save(&file, true)?;
+    assert_eq!(fs::read_to_string(file)?, "#a\n#b\nc\n");
     Ok(())
 }

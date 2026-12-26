@@ -2,8 +2,10 @@ mod appearance;
 mod navigation;
 mod proof;
 mod view;
+mod terminal;
+mod reader;
 
-use iced::widget::{markdown, operation, text_editor};
+use iced::widget::{operation, text_editor};
 use iced::{event, keyboard, time, window, Size, Subscription, Task};
 use kuarsa::notebook::{starter, Notebook, Preferences};
 use std::collections::HashSet;
@@ -39,7 +41,6 @@ enum Panel {
     Trash,
     Help,
     Menu,
-    Ex,
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +57,8 @@ enum Message {
     Select(String, usize),
     Toggle(String),
     Follow(String),
+    Terminal(terminal::Input),
+    Reader(reader::Input),
     Tick,
     Close,
     Capture,
@@ -75,7 +78,8 @@ struct App {
     collapsed: HashSet<String>,
     tree: Option<usize>,
     first_g: bool,
-    reading: Option<markdown::Content>,
+    reading: Option<reader::Reader>,
+    terminal: Option<terminal::Terminal>,
     modifiers: keyboard::Modifiers,
     proof: Option<proof::Run>,
 }
@@ -108,6 +112,10 @@ impl App {
         if let Err(e) = root.and_then(|path| app.book.open(path, note)) {
             app.error = Some(format!("{e} · Open a vault to continue"));
         }
+        if let Err(e) = app.attach_vim(0) {
+            app.book.prefs.vim = false;
+            app.error = Some(e.to_string());
+        }
         let task = if app.proof.is_some() {
             Task::batch([operation::focus("editor"), proof::after_draw()])
         } else {
@@ -126,7 +134,12 @@ impl App {
         } else {
             Subscription::none()
         };
-        Subscription::batch([keys, tick, window::close_requests().map(|_| Message::Close)])
+        let frames = if self.terminal.is_some() {
+            time::every(Duration::from_millis(33)).map(|_| Message::Terminal(terminal::Input::Frame))
+        } else {
+            Subscription::none()
+        };
+        Subscription::batch([keys, frames, tick, window::close_requests().map(|_| Message::Close)])
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -149,6 +162,10 @@ impl App {
 
     fn selected(&mut self) -> Task<Message> {
         self.reading = None;
+        if let Err(e) = self.attach_vim(self.book.editor.content.cursor().position.line + 1) {
+            self.error = Some(e.to_string());
+            return self.focus();
+        }
         self.error = self
             .book
             .prefs
@@ -164,6 +181,8 @@ impl App {
     fn handle(&mut self, message: Message) -> io::Result<Task<Message>> {
         use Message::*;
         match message {
+            Terminal(input) => return self.terminal_input(input),
+            Reader(input) => return self.reader_input(input),
             Keyboard(event) => return self.keyboard(event),
             Command(action) => return self.command(action),
             Prompt(panel) => return Ok(self.prompt(panel)),
@@ -185,12 +204,14 @@ impl App {
             }
             Submit => return self.submit(),
             Open(Some(path)) => {
+                self.flush_vim(true)?;
                 self.book.open(path, "Welcome.md")?;
                 self.collapsed.clear();
                 return Ok(self.selected());
             }
             Open(None) => return Ok(self.focus()),
             Select(path, line) => {
+                self.flush_vim(false)?;
                 self.book.select(&path, line)?;
                 return Ok(self.selected());
             }
@@ -229,6 +250,7 @@ impl App {
                 }
             }
             Close => {
+                self.flush_vim(true)?;
                 self.book.save()?;
                 return Ok(iced::exit());
             }

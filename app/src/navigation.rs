@@ -1,8 +1,8 @@
 use crate::{App, Message, Panel};
 use iced::keyboard::{key::Named, Event, Key, Modifiers};
-use iced::widget::{markdown, operation};
+use iced::widget::operation;
 use iced::Task;
-use kuarsa::editor::links;
+use crate::terminal::{self, Input};
 use std::{collections::BTreeMap, io};
 
 pub type Entry = (String, bool);
@@ -85,7 +85,10 @@ impl App {
                 }
                 return Ok(Task::none());
             }
-            Trash => self.book.manage(None)?,
+            Trash => {
+                self.flush_vim(true)?;
+                self.book.manage(None)?;
+            }
             New | Folder | Rename | Copy => {
                 if name.is_empty() || name.ends_with('/') {
                     return Err(io::Error::other("Enter a name"));
@@ -93,6 +96,13 @@ impl App {
                 if panel != Folder && !name.to_ascii_lowercase().ends_with(".md") {
                     name.push_str(".md");
                 }
+                if panel == Copy && self.terminal.is_some() {
+                    let body = self.terminal.as_mut().unwrap().session.copy()?;
+                    self.book.vault.create(&name, false, &body)?;
+                    self.error = Some(format!("Saved {name}. Use :e! to discard the conflicted buffer."));
+                    return Ok(self.focus());
+                }
+                self.flush_vim(panel == Rename)?;
                 if panel == Rename {
                     if name != self.book.prefs.note {
                         self.book.manage(Some(&name))?;
@@ -105,19 +115,6 @@ impl App {
                 self.find = name;
                 self.focus_panel_off();
                 return self.command("next");
-            }
-            Ex => {
-                let action = match name.as_str() {
-                    "w" | "write" => "save",
-                    "q" | "wq" | "x" => "close",
-                    "e" | "edit" => "refresh",
-                    "Ex" | "Explore" => "tree",
-                    "files" => "files",
-                    "set novim" => "vim",
-                    _ => return Err(io::Error::other("Unknown command")),
-                };
-                self.focus_panel_off();
-                return self.command(action);
             }
             Menu | Help => return Ok(self.focus()),
         }
@@ -149,17 +146,20 @@ impl App {
                 ))
             }
             "refresh" => {
+                self.flush_vim(true)?;
                 self.book
                     .open(self.book.prefs.root.clone(), &self.book.prefs.note.clone())?;
                 return Ok(self.selected());
             }
             "close" => return self.handle(Message::Close),
             "save" => {
+                self.flush_vim(false)?;
                 self.book.save()?;
                 self.error = None;
             }
             "files" => return Ok(self.prompt(Files)),
             "search" => {
+                self.flush_vim(false)?;
                 self.book.save()?;
                 return Ok(self.prompt(Search));
             }
@@ -167,11 +167,19 @@ impl App {
             "folder" => return Ok(self.prompt(Folder)),
             "copy" => return Ok(self.prompt(Copy)),
             "links" => return Ok(self.prompt(Links)),
+            "find" | "next" | "previous" if self.terminal.is_some() => {
+                self.reading = None;
+                let key = match action { "find" => "/", "next" => "n", _ => "N" };
+                return self.terminal_input(Input::Keys(key.into()));
+            }
             "find" => return Ok(self.prompt(Find)),
-            "ex" => return Ok(self.prompt(Ex)),
             "help" => return Ok(self.prompt(Help)),
             "undo" | "redo" => {
                 self.reading = None;
+                if self.terminal.is_some() {
+                    let key = if action == "undo" { "u" } else { "\x12" };
+                    return self.terminal_input(Input::Keys(key.into()));
+                }
                 self.book.editor.undo(action == "redo");
             }
             "follow" => {
@@ -186,17 +194,27 @@ impl App {
                 }
             }
             "back" | "forward" => {
+                self.flush_vim(false)?;
                 self.book.navigate(action == "forward")?;
                 return Ok(self.selected());
             }
             "read" => {
                 if self.reading.take().is_none() {
-                    self.reading = Some(render(&self.book.editor.content.text()));
+                    self.flush_vim(false)?;
+                    self.reading = Some(crate::reader::Reader::new(&self.book));
                 }
             }
             "vim" => {
-                self.book.prefs.vim = !self.book.prefs.vim;
-                self.book.editor.reset();
+                if self.book.prefs.vim {
+                    self.flush_vim(true)?;
+                    self.book.prefs.vim = false;
+                } else {
+                    self.book.prefs.vim = true;
+                    if let Err(err) = self.attach_vim(0) {
+                        self.book.prefs.vim = false;
+                        return Err(err);
+                    }
+                }
                 self.book.prefs.store(&self.base)?;
                 self.reading = None;
             }
@@ -232,11 +250,27 @@ impl App {
             key,
             modified_key,
             modifiers,
+            text,
             ..
         } = event
         else {
             return Ok(Task::none());
         };
+        if self.terminal.is_some() && self.panel.is_none() && self.tree.is_none() && self.reading.is_none() {
+            if modifiers.logo() || (cfg!(not(target_os = "macos")) && modifiers.control() && modifiers.shift()) {
+                if key.as_ref() == Key::Character("v") {
+                    return Ok(iced::clipboard::read().map(|s| Message::Terminal(Input::Paste(s))));
+                }
+                if let Some(action) = shortcut(&key, modifiers, false) {
+                    return self.command(action);
+                }
+                return Ok(Task::none());
+            }
+            if let Some(bytes) = terminal::encode(&modified_key, modifiers, text.as_deref()) {
+                return self.terminal_input(Input::Keys(bytes));
+            }
+            return Ok(Task::none());
+        }
         let key_name = match modified_key.as_ref() {
             Key::Character(c) => c,
             Key::Named(Named::Space) => " ",
@@ -263,31 +297,11 @@ impl App {
             }
             return Ok(Task::none());
         }
-        let vim = self.book.prefs.vim && self.book.editor.mode != "INSERT";
-        if let Some(action) = shortcut(&key, modifiers, vim) {
+        if let Some(action) = shortcut(&key, modifiers, false) {
             return self.command(action);
         }
         if self.tree.is_some() {
             return self.tree_key(key_name);
-        }
-        if self.reading.is_some() || self.book.prefs.note.is_empty() {
-            return Ok(Task::none());
-        }
-        if vim || (self.book.prefs.vim && key_name == "esc") {
-            let key = if modifiers.control() {
-                format!("ctrl-{key_name}")
-            } else {
-                match key_name {
-                    "up" => "k",
-                    "down" => "j",
-                    "left" => "h",
-                    "right" => "l",
-                    other => other,
-                }
-                .into()
-            };
-            let action = self.book.editor.key(&key);
-            return self.command(&action);
         }
         Ok(Task::none())
     }
@@ -371,19 +385,6 @@ pub fn shortcut(key: &Key, modifiers: Modifiers, vim: bool) -> Option<&'static s
     })
 }
 
-fn render(source: &str) -> markdown::Content {
-    let mut output = String::new();
-    let mut prev = 0;
-    for (start, end, raw) in links(source) {
-        let label = raw.split_once('|').map_or(raw, |(_, name)| name);
-        output.push_str(&source[prev..start]);
-        output.push_str(&format!("[{label}](note:{start})"));
-        prev = end;
-    }
-    output.push_str(&source[prev..]);
-    markdown::Content::parse(&output)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -424,7 +425,7 @@ mod tests {
         assert_eq!(app.book.prefs.note, "Journal/Tide pools.md");
         assert_eq!(app.book.editor.content.cursor().position.line, 2);
         assert!(app.book.prefs.vim);
-        assert_eq!(app.book.editor.mode, "NORMAL");
+        assert!(app.terminal.is_some());
         Ok(())
     }
 }

@@ -1,6 +1,5 @@
-//! Translation between Iced's UTF-8 columns and the modal engine's UTF-16 ranges.
+//! Plain editor state, independent of the terminal session.
 use iced::widget::text_editor::{Action, Content, Cursor, Motion, Position};
-use kuarsa_modal::Vim;
 use std::time::Instant;
 
 struct Snapshot {
@@ -12,25 +11,10 @@ struct Snapshot {
 pub struct Editor {
     pub content: Content,
     pub changed: Option<Instant>,
-    pub mode: String,
-    pub pending: String,
     pub words: usize,
-    vim: Vim,
-    synced: bool,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
     crlf: bool,
-}
-
-fn byte_at(s: &str, units: usize) -> usize {
-    let mut offset = 0;
-    for (i, ch) in s.char_indices() {
-        if offset >= units {
-            return i;
-        }
-        offset += ch.len_utf16();
-    }
-    s.len()
 }
 
 fn position(s: &str, index: usize) -> Position {
@@ -54,14 +38,6 @@ impl Editor {
         self.changed = None;
         self.undo.clear();
         self.redo.clear();
-        self.reset();
-    }
-
-    pub fn reset(&mut self) {
-        self.vim.reset();
-        self.mode = "NORMAL".into();
-        self.pending.clear();
-        self.synced = false;
     }
 
     pub fn body(&self) -> String {
@@ -100,7 +76,6 @@ impl Editor {
     }
 
     fn mark_changed(&mut self) {
-        self.synced = false;
         self.words = self.content.text().split_whitespace().count();
         self.changed = Some(Instant::now());
     }
@@ -120,7 +95,6 @@ impl Editor {
             }
             self.content = Content::with_text(&state.text);
             self.content.move_to(state.cursor);
-            self.reset();
             self.mark_changed();
         }
     }
@@ -129,8 +103,6 @@ impl Editor {
         let edit = action.is_edit();
         if edit {
             self.checkpoint();
-        } else if matches!(action, Action::Click(_)) && self.mode != "INSERT" {
-            self.reset();
         }
         self.content.perform(action);
         if edit {
@@ -152,34 +124,6 @@ impl Editor {
     pub fn jump(&mut self, line: usize) {
         let line = line.min(self.content.line_count().saturating_sub(1));
         self.select(Position { line, column: 0 }, None);
-    }
-
-    pub fn key(&mut self, key: &str) -> String {
-        let mut s = self.content.text();
-        let index = offset(&s, self.content.cursor().position);
-        let effect = self.vim.key(
-            (!self.synced).then_some(s.as_str()),
-            s[..index].encode_utf16().count(),
-            key,
-        );
-        self.synced = true;
-        self.mode = effect.mode;
-        self.pending = effect.pending;
-        let mut anchor = None;
-        let mut cursor = effect.cursor;
-        if let Some(value) = effect.insert {
-            self.checkpoint();
-            let start = byte_at(&s, effect.start);
-            let end = byte_at(&s, effect.start + effect.length);
-            s.replace_range(start..end, &value);
-            self.content = Content::with_text(&s);
-            self.mark_changed();
-        } else if effect.length > 0 {
-            cursor = effect.start + effect.length;
-            anchor = Some(position(&s, byte_at(&s, effect.start)));
-        }
-        self.select(position(&s, byte_at(&s, cursor)), anchor);
-        effect.action
     }
 
     pub fn find(&mut self, query: &str, backwards: bool) -> bool {
@@ -238,17 +182,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn modal_edit_and_history_use_the_correct_unicode_boundaries() {
+    fn plain_undo_preserves_unicode_and_line_endings() {
         let mut editor = Editor::default();
         editor.load("🐚 blue\r\n海岸");
-        editor.key("x");
-        assert_eq!(editor.body(), " blue\r\n海岸");
+        editor.perform(Action::Edit(iced::widget::text_editor::Edit::Insert('!')));
         editor.undo(false);
         assert_eq!(editor.body(), "🐚 blue\r\n海岸");
         editor.undo(true);
-        editor.key("G");
-        editor.key("x");
-        assert_eq!(editor.body(), " blue\r\n岸");
+        assert_eq!(editor.body(), "!🐚 blue\r\n海岸");
     }
 
     #[test]

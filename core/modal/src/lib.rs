@@ -1,308 +1,193 @@
-//! Stateful Vim commands. No window system, clipboard or disk access.
-mod buffer;
+//! Host the system Vim on a private PTY. Vim owns input, buffers, and the screen.
+use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    thread,
+    time::{Duration, Instant},
+};
+pub use vt100::{Color, Screen};
 
-use buffer::Buffer;
-use serde::Serialize;
+/// Normal-mode suffixes following Space. The PR and README tables list every row.
+pub const LEADER: &[(&str, &str)] = &[
+    ("ff", "files"),
+    ("bb", "files"),
+    (" ", "files"),
+    ("/", "search"),
+    ("ss", "search"),
+    ("sg", "search"),
+    ("e", "tree"),
+    ("ft", "tree"),
+    ("fe", "tree"),
+    ("wh", "tree"),
+    ("wl", "editor"),
+    ("tt", "sidebar"),
+    ("fn", "new"),
+    ("fs", "save"),
+    ("bl", "links"),
+    ("?", "help"),
+];
 
-#[derive(Serialize, Default, Debug)]
-pub struct Effect {
-    pub action: String,
-    pub mode: String,
-    pub pending: String,
-    pub start: usize,
-    pub length: usize,
-    pub cursor: usize,
-    pub insert: Option<String>,
+#[derive(Debug, Deserialize)]
+pub struct Event(pub String, pub PathBuf, pub usize, pub usize);
+
+#[derive(Serialize)]
+struct Request<'a> {
+    id: u64,
+    op: &'a str,
+    path: &'a Path,
+    line: usize,
+    column: usize,
 }
 
-pub struct Vim {
-    buf: Buffer,
-    pending: String,
-    count: usize,
-    column: Option<usize>,
-    insert: bool,
-    visual: Option<(usize, usize, bool)>,
-    register: String,
-    linewise: bool,
+#[derive(Deserialize)]
+struct Reply {
+    id: u64,
+    error: String,
+    text: String,
 }
 
-impl Default for Vim {
-    fn default() -> Self {
-        Self {
-            buf: Buffer::new(""),
-            pending: String::new(),
-            count: 0,
-            column: None,
-            insert: false,
-            visual: None,
-            register: String::new(),
-            linewise: false,
+pub struct Session {
+    dir: tempfile::TempDir,
+    child: Box<dyn Child + Send + Sync>,
+    master: Box<dyn MasterPty + Send>,
+    input: Box<dyn Write + Send>,
+    parser: Arc<Mutex<vt100::Parser>>,
+    events: File,
+    partial: String,
+    seq: u64,
+}
+
+fn pty_size(rows: u16, cols: u16) -> PtySize {
+    PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }
+}
+
+impl Session {
+    pub fn launch(root: &Path, note: &Path, line: usize, column: usize) -> io::Result<Self> {
+        let dir = tempfile::tempdir()?;
+        let events = File::create_new(dir.path().join("events"))?;
+        let mut startup = include_str!("session.vim").to_owned();
+        for &(keys, action) in LEADER {
+            let suffix = keys.replace(' ', "<Space>");
+            startup.push_str(&format!(
+                "nnoremap <silent> <Space>{suffix} <Cmd>call <SID>emit('{action}')<CR>\n"
+            ));
         }
+        startup.push_str(&format!("call cursor({line}, {column})\n"));
+        let script = dir.path().join("session.vim");
+        fs::write(&script, startup)?;
+        let pair = native_pty_system().openpty(pty_size(24, 80)).map_err(io::Error::other)?;
+        let mut cmd = CommandBuilder::new("vim");
+        cmd.cwd(root);
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("KUARSA_SESSION", dir.path());
+        cmd.args(["-N", "-u", "NONE", "-U", "NONE", "-i", "NONE", "-n", "-X",
+            "--noplugin", "--cmd", "set nomodeline noexrc t_RV= t_u7=", "-S"]);
+        cmd.arg(script);
+        cmd.arg("--");
+        cmd.arg(note);
+        let mut output = pair.master.try_clone_reader().map_err(io::Error::other)?;
+        let input = pair.master.take_writer().map_err(io::Error::other)?;
+        let child = pair.slave.spawn_command(cmd)
+            .map_err(|e| io::Error::other(format!("Could not start Vim 9. Check your PATH. {e}")))?;
+        drop(pair.slave);
+        let parser = Arc::new(Mutex::new(vt100::Parser::new(24, 80, 0)));
+        let screen = parser.clone();
+        thread::spawn(move || {
+            let mut data = [0; 8192];
+            while let Ok(n) = output.read(&mut data) {
+                if n == 0 { break; }
+                screen.lock().unwrap().process(&data[..n]);
+            }
+        });
+        let mut session = Self {
+            dir, child, input, master: pair.master, parser, events,
+            partial: String::new(), seq: 0,
+        };
+        session.request("ready", note, 0, 0)?;
+        Ok(session)
+    }
+
+    pub fn screen(&self) -> Screen {
+        self.parser.lock().unwrap().screen().clone()
+    }
+
+    pub fn resize(&mut self, rows: u16, cols: u16) -> io::Result<()> {
+        let mut parser = self.parser.lock().unwrap();
+        if parser.screen().size() != (rows, cols) {
+            self.master.resize(pty_size(rows, cols)).map_err(io::Error::other)?;
+            parser.set_size(rows, cols);
+        }
+        Ok(())
+    }
+
+    pub fn send(&mut self, keys: &[u8]) -> io::Result<()> {
+        self.input.write_all(keys)?;
+        self.input.flush()
+    }
+
+    pub fn exited(&mut self) -> io::Result<bool> {
+        Ok(self.child.try_wait()?.is_some())
+    }
+
+    pub fn events(&mut self) -> io::Result<Vec<Event>> {
+        self.events.read_to_string(&mut self.partial)?;
+        let Some(end) = self.partial.rfind('\n') else { return Ok(Vec::new()) };
+        let tail = self.partial.split_off(end + 1);
+        let frames = std::mem::replace(&mut self.partial, tail);
+        frames.lines().map(|s| serde_json::from_str(s).map_err(io::Error::other)).collect()
+    }
+
+    pub fn open(&mut self, path: &Path, line: usize) -> io::Result<()> {
+        self.request("open", path, line, 1).map(drop)
+    }
+
+    pub fn save(&mut self, path: &Path, finish: bool) -> io::Result<()> {
+        self.request(if finish { "finish" } else { "save" }, path, 0, 0).map(drop)
+    }
+
+    pub fn reload(&mut self, path: &Path) -> io::Result<()> {
+        self.request("reload", path, 0, 0).map(drop)
+    }
+
+    pub fn copy(&mut self) -> io::Result<String> {
+        self.request("copy", Path::new(""), 0, 0)
+    }
+
+    // Paths are data in a private mailbox. They never enter a terminal key stream.
+    fn request(&mut self, op: &str, path: &Path, line: usize, column: usize) -> io::Result<String> {
+        let dir = self.dir.path();
+        self.seq += 1;
+        let req = Request { id: self.seq, op, path, line, column };
+        let request = dir.join("request");
+        let reply = dir.join("reply");
+        fs::write(dir.join("request.tmp"), serde_json::to_vec(&req)?)?;
+        fs::rename(dir.join("request.tmp"), &request)?;
+        let deadline = Instant::now() + Duration::from_millis(if op == "ready" { 3500 } else { 800 });
+        while Instant::now() < deadline {
+            if let Some(status) = self.child.try_wait()? {
+                return Err(io::Error::other(format!("Vim exited ({status}). Check Vim 9 with +timers.")));
+            }
+            if let Ok(bytes) = fs::read(&reply) {
+                let result: Reply = serde_json::from_slice(&bytes)?;
+                if result.id == self.seq {
+                    if !result.error.is_empty() { return Err(io::Error::other(result.error)); }
+                    return Ok(result.text);
+                }
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let _ = fs::remove_file(request);
+        Err(io::Error::other("Vim is busy. Finish the current command and retry."))
     }
 }
 
-impl Vim {
-    pub fn reset(&mut self) {
-        self.pending.clear();
-        self.count = 0;
-        self.insert = false;
-        self.visual = None;
-        self.column = None;
-    }
-
-    pub fn key(&mut self, snapshot: Option<&str>, offset: usize, key: &str) -> Effect {
-        if let Some(text) = snapshot {
-            self.buf = Buffer::new(text);
-            self.visual = None;
-            self.column = None;
-        }
-        let b = &self.buf;
-        let raw = b.index(offset);
-        let mut i = self
-            .visual
-            .map_or_else(|| b.normal(raw), |(_, head, _)| head);
-        let mut effect = Effect::default();
-        let mut prefix = std::mem::take(&mut self.pending);
-        let mut count = std::mem::take(&mut self.count);
-        let mut range = None;
-        let mut op = "";
-        let mut line = false;
-        if key == "esc" {
-            if self.insert {
-                i = raw.saturating_sub(1).max(b.start(raw));
-            }
-            self.insert = false;
-            self.visual = None;
-            self.column = None;
-        } else if prefix.starts_with(' ') {
-            prefix.push_str(key);
-            effect.action = match prefix.as_str() {
-                " f" | " s" | " w" | " b" | " t" => {
-                    self.pending = prefix.clone();
-                    ""
-                }
-                " ff" => "files",
-                " /" | " ss" | " sg" => "search",
-                " ft" | " fe" | " e" | " wh" => "tree",
-                " fs" => "save",
-                " bl" => "links",
-                " fn" => "new",
-                " bb" => "files",
-                " wl" => "editor",
-                " tt" => "sidebar",
-                " ?" => "help",
-                "  " => "files",
-                _ => "",
-            }
-            .into();
-        } else if key.len() == 1 && key.as_bytes()[0].is_ascii_digit() && (count > 0 || key != "0")
-        {
-            self.count = (count * 10 + (key.as_bytes()[0] - b'0') as usize).min(9999);
-            self.pending = prefix;
-        } else {
-            let mut command = key;
-            if prefix.ends_with('g') {
-                prefix.pop();
-                command = if key == "g" {
-                    "gg"
-                } else if key == "f" {
-                    "gf"
-                } else {
-                    ""
-                };
-            }
-            let mut n = count.max(1);
-            if command == "ctrl-d" || command == "ctrl-u" {
-                command = if command == "ctrl-d" { "j" } else { "k" };
-                count = if count == 0 { 16 } else { count };
-                n = count;
-            }
-            if matches!(prefix.as_str(), "ci" | "di" | "yi" | "ca" | "da" | "ya") {
-                if command == "w" {
-                    op = &prefix[..1];
-                    range = Some(b.word(i, prefix.ends_with('a')));
-                }
-            } else if !prefix.is_empty() && matches!(command, "i" | "a") {
-                self.pending = prefix + command;
-            } else if command == "g" || command == " " {
-                self.pending = prefix + command;
-                self.count = count;
-            } else if !prefix.is_empty() && prefix == command {
-                op = command;
-                line = true;
-                let end = b.motion(i, "j", n - 1, &mut None).unwrap();
-                range = Some((b.start(i), b.after(if n == 1 { i } else { end })));
-            } else if prefix == "c" && command == "w" && n == 1 {
-                op = "c";
-                range = Some((i, b.word(i, false).1));
-            } else if let Some(dest) = b.motion(i, command, count, &mut self.column) {
-                if prefix.is_empty() {
-                    i = b.normal(dest);
-                } else {
-                    op = prefix.as_str();
-                    line = matches!(command, "j" | "k" | "G" | "gg");
-                    let (a, z) = (i.min(dest), i.max(dest));
-                    range = Some(if line {
-                        (b.start(a), b.after(z))
-                    } else if matches!(command, "e" | "$") {
-                        (a, (z + 1).min(b.len()))
-                    } else {
-                        (a, z)
-                    });
-                }
-            } else if prefix.is_empty() {
-                self.column = None;
-                match command {
-                    "d" | "c" | "y" | "x" if self.visual.is_some() => {
-                        let (anchor, _, lines) = self.visual.take().unwrap();
-                        let (a, z) = (anchor.min(i), anchor.max(i));
-                        line = lines;
-                        op = if command == "x" { "d" } else { command };
-                        range = Some(if line {
-                            (b.start(a), b.after(z))
-                        } else {
-                            (a, (z + 1).min(b.len()))
-                        });
-                    }
-                    "v" | "V" => {
-                        let lines = command == "V";
-                        self.visual = match self.visual {
-                            Some((_, _, prev)) if prev == lines => None,
-                            Some((a, _, _)) => Some((a, i, lines)),
-                            None => Some((i, i, lines)),
-                        };
-                    }
-                    "d" | "c" | "y" => {
-                        self.pending = command.into();
-                        self.count = count;
-                    }
-                    "D" | "C" | "x" => {
-                        op = if command == "C" { "c" } else { "d" };
-                        let end = if command == "x" {
-                            (i + n).min(b.end(i))
-                        } else {
-                            b.end(i)
-                        };
-                        range = Some((i, end));
-                    }
-                    "i" | "a" | "I" | "A" | "o" | "O" => {
-                        self.insert = true;
-                        self.visual = None;
-                        i = match command {
-                            "a" => (i + 1).min(b.end(i)),
-                            "I" => b.motion(i, "^", 1, &mut None).unwrap(),
-                            "A" | "o" => b.end(i),
-                            "O" => b.start(i),
-                            _ => i,
-                        };
-                        if matches!(command, "o" | "O") {
-                            range = Some((i, i));
-                            effect.insert = Some("\n".into());
-                        }
-                    }
-                    "p" | "P" if !self.register.is_empty() => {
-                        self.visual = None;
-                        let after = command == "p";
-                        let mut value = self.register.clone();
-                        i = match (self.linewise, after) {
-                            (true, true) => b.after(i),
-                            (true, false) => b.start(i),
-                            (false, true) => (i + 1).min(b.end(i)),
-                            _ => i,
-                        };
-                        if self.linewise
-                            && after
-                            && i == b.len()
-                            && b.after(b.index(offset)) == b.end(b.index(offset))
-                        {
-                            value = format!("\n{}", value.strip_suffix('\n').unwrap_or(&value));
-                        }
-                        range = Some((i, i));
-                        effect.insert = Some(value);
-                    }
-                    "u" => effect.action = "undo".into(),
-                    "ctrl-r" => effect.action = "redo".into(),
-                    "ctrl-h" => effect.action = "tree".into(),
-                    ":" => effect.action = "ex".into(),
-                    "/" => effect.action = "find".into(),
-                    "n" => effect.action = "next".into(),
-                    "N" => effect.action = "previous".into(),
-                    "gf" | "enter" => effect.action = "follow".into(),
-                    "ctrl-o" => effect.action = "back".into(),
-                    "ctrl-i" => effect.action = "forward".into(),
-                    _ => {}
-                }
-            }
-        }
-
-        if let Some((mut a, mut z)) = range {
-            if !op.is_empty() {
-                self.register = b.slice(a, z).into();
-                self.linewise = line;
-                if line && !self.register.ends_with('\n') {
-                    self.register.push('\n');
-                }
-                if op == "y" {
-                    i = a;
-                } else {
-                    self.insert = op == "c";
-                    if line && self.insert && z > a && b.slice(z - 1, z).ends_with('\n') {
-                        z -= 1;
-                    } else if line
-                        && !self.insert
-                        && z == b.len()
-                        && a > 0
-                        && !b.slice(a, z).ends_with('\n')
-                    {
-                        a -= 1;
-                    }
-                    i = a;
-                    effect.insert = Some(String::new());
-                }
-            }
-            if effect.insert.is_some() {
-                effect.start = b.unit(a);
-                effect.length = b.unit(z) - b.unit(a);
-            }
-        }
-        effect.cursor = b.unit(i);
-        if let Some(value) = &effect.insert {
-            if key == "o" || (self.linewise && value.starts_with('\n') && key == "p") {
-                effect.cursor += 1;
-            } else if !self.linewise && matches!(key, "p" | "P") {
-                use unicode_segmentation::UnicodeSegmentation;
-                effect.cursor += value.encode_utf16().count()
-                    - value
-                        .graphemes(true)
-                        .next_back()
-                        .unwrap_or("")
-                        .encode_utf16()
-                        .count();
-            }
-        } else if let Some((anchor, head, lines)) = &mut self.visual {
-            *head = i;
-            let (a, z) = (i.min(*anchor), i.max(*anchor));
-            effect.start = b.unit(if *lines { b.start(a) } else { a });
-            effect.length = b.unit(if *lines { b.after(z) } else { z + 1 }) - effect.start;
-        } else {
-            effect.start = effect.cursor;
-        }
-        effect.mode = match (self.insert, self.visual) {
-            (true, _) => "INSERT",
-            (_, Some((_, _, true))) => "V-LINE",
-            (_, Some(_)) => "VISUAL",
-            _ => "NORMAL",
-        }
-        .into();
-        effect.pending = format!(
-            "{}{}",
-            if self.count > 0 {
-                self.count.to_string()
-            } else {
-                String::new()
-            },
-            self.pending
-        );
-        effect
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }

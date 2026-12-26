@@ -140,6 +140,9 @@ mod tests {
         assert!(doc.html.contains("shore</a>"));
         assert!(doc.html.contains("<kbd>F</kbd>"));
         assert!(doc.html.contains("[[literal]]"));
-        assert!(!doc.html.contains("bad()"));
+        // GFM tagfilter may preserve the script as escaped, inert text.
+        for unsafe_markup in ["<script", "onerror=", "javascript:"] {
+            assert!(!doc.html.contains(unsafe_markup), "{unsafe_markup} in {}", doc.html);
+        }
     }
 }

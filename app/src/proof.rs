@@ -31,7 +31,7 @@ pub fn after_draw() -> Task<Message> {
 impl App {
     pub fn captured(&mut self, shot: Screenshot) -> io::Result<Task<Message>> {
         let proof = self.proof.as_mut().expect("proof mode");
-        let view = ["editor", "search", "reading"][proof.step];
+        let view = ["editor", "search", "reading", "markdown", "vim"][proof.step];
         proof.step += 1;
         assert!(shot.size.width >= 780 && shot.size.height >= 540);
         let file = fs::File::create(format!("build/{view}.png"))?;
@@ -69,7 +69,26 @@ impl App {
                 let _ = self.command("read")?;
                 Ok(after_draw())
             }
-            _ => Ok(iced::exit()),
+            "reading" => {
+                let sample = "# A day on the coast\n\n> **Low tide** at 07:40. See [[The field kit|packing notes]].\n\n| Site | Time | Count |\n| :--- | :---: | ---: |\n| North cove | 07:10 | 12 |\n| West reef | 07:30 | 5 |\n\n- [x] Pack a lens\n- [ ] Log ~~yesterday's~~ today's sightings[^1]\n\n[^1]: Check the tide table.";
+                self.book.vault.create("Coast.md", false, sample)?;
+                let _ = self.handle(Message::Select("Coast.md".into(), 0))?;
+                let _ = self.command("read")?;
+                Ok(after_draw())
+            }
+            "markdown" => {
+                let _ = self.command("vim")?;
+                let vim = self.terminal.as_mut().unwrap();
+                vim.session.send(b":%s/West reef/South reef/g\r:w\r:vsplit\r")?;
+                Ok(after_draw())
+            }
+            "vim" => {
+                let saved = fs::read_to_string(self.book.prefs.root.join("Coast.md"))?;
+                assert!(saved.contains("South reef"));
+                self.flush_vim(true)?;
+                Ok(iced::exit())
+            }
+            _ => unreachable!(),
         }
     }
 }

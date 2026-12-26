@@ -1,7 +1,7 @@
 use crate::appearance::*;
 use crate::{navigation::shortcut, App, Message, Panel};
 use iced::widget::{
-    button, center, column, container, markdown, mouse_area, opaque, row, scrollable, space, stack,
+    button, center, column, container, mouse_area, opaque, row, scrollable, space, stack,
     svg, text, text_editor, text_input, toggler, tooltip, Column, Space,
 };
 use iced::{color, Center, Color, Element, Fill, Font};
@@ -289,7 +289,7 @@ impl App {
         if self.book.prefs.vim {
             status = status.push(
                 container(
-                    text(format!("{} {}", editor.mode, editor.pending))
+                    text("VIM")
                         .font(Font::MONOSPACE)
                         .size(11)
                         .color(BLUE),
@@ -303,7 +303,7 @@ impl App {
                 .size(13)
                 .color(MUTED),
         );
-        if !reading {
+        if !reading && self.terminal.is_none() {
             status = status.push(
                 text(format!(
                     "Ln {}   Col {}",
@@ -321,11 +321,12 @@ impl App {
             );
         }
         status = status.push(space::horizontal());
-        if editor.changed.is_none() {
+        let dirty = editor.changed.is_some() || self.terminal.as_ref().is_some_and(|v| v.dirty.is_some());
+        if !dirty {
             status = status.push(icon("check", BLUE));
         }
         status = status.push(
-            text(if editor.changed.is_some() {
+            text(if dirty {
                 "Unsaved"
             } else {
                 "Saved"
@@ -355,27 +356,12 @@ impl App {
 
     fn page(&self) -> View<'_> {
         let editor = &self.book.editor;
-        if let Some(content) = &self.reading {
-            let mut style = markdown::Style::from(&theme(self));
-            style.link_color = BLUE;
-            let settings = markdown::Settings::with_text_size(17, style);
-            let article: Element<'_, String> = markdown::view(content.items(), settings);
-            let page = article.map(move |uri| {
-                let index = uri
-                    .strip_prefix("note:")
-                    .and_then(|s| s.parse::<usize>().ok());
-                let source = editor.content.text();
-                let target = kuarsa::editor::links(&source)
-                    .find(|(i, _, _)| Some(*i) == index)
-                    .map(|(_, _, link)| Message::Follow(link.to_owned()));
-                target.unwrap_or(Command("ignore"))
-            });
-            return scrollable(container(page).width(Fill).padding(6))
-                .height(Fill)
-                .into();
+        if let Some(reader) = &self.reading {
+            return reader.view();
         }
-        let vim = self.book.prefs.vim;
-        let normal = vim && editor.mode != "INSERT";
+        if let Some(vim) = &self.terminal {
+            return vim.view();
+        }
         let blocked = self.panel.is_some() || self.tree.is_some();
         let input = text_editor(&editor.content)
             .id("editor")
@@ -388,13 +374,7 @@ impl App {
             .on_action(Message::Edit)
             .highlight_with::<Syntax>((), |format, _| *format)
             .key_binding(move |press| {
-                if blocked
-                    || normal
-                    || shortcut(&press.key, press.modifiers, normal).is_some()
-                    || (vim
-                        && press.key
-                            == iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape))
-                {
+                if blocked || shortcut(&press.key, press.modifiers, false).is_some() {
                     None
                 } else {
                     text_editor::Binding::from_key_press(press)
@@ -446,7 +426,6 @@ impl App {
             Trash => ("Move to Trash?", "", "Move to Trash"),
             Help => ("Keyboard shortcuts", "", ""),
             Menu => ("Actions", "", ""),
-            Ex => ("Vim command", "w, wq, e, Ex, files, set novim", "Run"),
         };
         let header = row![
             text(title).font(BOLD).size(22),
@@ -533,6 +512,9 @@ impl App {
                             label("Rename or move", Prompt(Rename), Tone::Plain),
                             label("Move to Trash", Prompt(Trash), Tone::Plain),
                         ]);
+                    if self.reading.is_some() {
+                        body = body.push(label("Open HTML in browser", Message::Reader(crate::reader::Input::Browser), Tone::Plain));
+                    }
                     #[cfg(target_os = "macos")]
                     {
                         body = body.push(label("Show in Finder", Command("reveal"), Tone::Plain));

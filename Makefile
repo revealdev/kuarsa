@@ -6,6 +6,8 @@ test:
 	python3 scripts/boundaries.py
 	cargo generate-lockfile
 	@echo BEGIN-LOCK && cat Cargo.lock && echo END-LOCK
+	@cargo fmt -p kuarsa -p kuarsa-markdown -p kuarsa-modal -- --emit stdout
+	@echo END-FMT
 	cargo test --workspace --locked -- --nocapture
 
 app:
@@ -23,5 +25,10 @@ run: app
 proof: app
 	$(BIN)/Kuarsa --proof
 	test -s build/editor.png && test -s build/search.png && test -s build/reading.png
+	test -s build/markdown.png && test -s build/vim.png
 	ditto -c -k --keepParent $(APP) build/Kuarsa.zip
 
+	@for view in markdown vim; do \
+		sips -s format jpeg -s formatOptions 84 -Z 1160 "build/$$view.png" --out "build/$$view.jpg" >/dev/null; \
+		echo "CAPTURE-$$view"; base64 -i "build/$$view.jpg" -b 1024; echo "END-$$view"; \
+	done

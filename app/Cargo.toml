@@ -10,7 +10,7 @@ open = "5"
 kuarsa-modal = { path = "../core/modal" }
 kuarsa-vault = { path = "../core/vault" }
 iced = { version = "0.14.0", default-features = false, features = [
-    "advanced", "crisp", "markdown", "image-without-codecs", "svg", "tiny-skia", "tokio", "x11", "wayland",
+    "advanced", "crisp", "image-without-codecs", "svg", "tiny-skia", "tokio", "x11", "wayland",
 ] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 dirs = "6"

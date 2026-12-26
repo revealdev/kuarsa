@@ -13,16 +13,8 @@ jobs:
         with:
           persist-credentials: false
       - run: make test
-      - name: Check generated lockfile and formatting
-        run: |
-          cargo fmt --all
-          for file in Cargo.lock $(find core -name '*.rs'); do
-            echo "BEGIN:$file"
-            cat "$file"
-            echo "END:$file"
-          done
   verify:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6

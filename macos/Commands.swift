@@ -39,6 +39,7 @@ extension App {
         add(edit, "Search Vault", "f", "search", shift: true)
         let view = menu("View")
         add(view, "Quick Open", "p", "files")
+        add(view, "Toggle Reading View", "e", "read")
         add(view, "Backlinks", "b", "links", shift: true)
         add(view, "Toggle Sidebar", "\\", "sidebar")
         add(view, "Focus Tree", "1", "tree")
@@ -56,7 +57,9 @@ extension App {
     func run(_ action: String) {
         guard !busy else { return }
         if !picker.isHidden { dismiss() }
+        if action != "read" { reading(false) }
         switch action {
+        case "read": reading(ui.readPane.isHidden)
         case "open":
             let panel = NSOpenPanel()
             panel.canChooseDirectories = true
@@ -89,6 +92,17 @@ extension App {
                 select(destination, remember: false)
             }
         case "vim": toggleVim()
+        case "ex":
+            guard let cmd = prompt(":", value: "", button: "Run") else { return }
+            switch cmd {
+            case "w", "write": save()
+            case "q", "wq", "x": window.performClose(nil)
+            case "e", "edit": run("refresh")
+            case "Ex", "Explore": run("tree")
+            case "files": run("files")
+            case "set novim": setVim(false)
+            default: report(CoreError(message: "Unknown command: \(cmd)"))
+            }
         case "find":
             if let q = prompt("Find in Note", value: findQuery, button: "Find") {
                 findQuery = q

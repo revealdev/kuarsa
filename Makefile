@@ -4,13 +4,13 @@ BIN = $(APP)/Contents/MacOS
 
 test:
 	python3 scripts/boundaries.py
-	cargo test --workspace
+	cargo test --workspace --locked
 
 app:
-	cargo build --release -p kuarsa-bridge
+	MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --locked --release -p kuarsa-bridge
 	mkdir -p $(BIN)
 	cp macos/Info.plist $(APP)/Contents/
-	xcrun swiftc -swift-version 5 -O -import-objc-header macos/Kuarsa.h macos/*.swift \
+	MACOSX_DEPLOYMENT_TARGET=14.0 xcrun swiftc -swift-version 5 -O -import-objc-header macos/Kuarsa.h macos/*.swift \
 		-L target/release -lkuarsa_bridge -framework AppKit -framework Security -o $(BIN)/Kuarsa
 	codesign --force --sign - $(APP)
 

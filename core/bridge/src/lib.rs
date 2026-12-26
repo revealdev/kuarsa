@@ -21,11 +21,16 @@ fn dispatch(req: Value) -> Result<Value, Error> {
             vim.reset();
             return Ok(json!({}));
         }
-        return Ok(json!(vim.key(req["text"].as_str(),
-            req["offset"].as_u64().ok_or_else(invalid)? as usize, field("key")?)));
+        return Ok(json!(vim.key(
+            req["text"].as_str(),
+            req["offset"].as_u64().ok_or_else(invalid)? as usize,
+            field("key")?
+        )));
     }
 
-    let mut vault = VAULT.lock().map_err(|_| Error::other("Vault unavailable"))?;
+    let mut vault = VAULT
+        .lock()
+        .map_err(|_| Error::other("Vault unavailable"))?;
     let path = || field("path");
     Ok(match op {
         "open" => {
@@ -57,7 +62,8 @@ pub unsafe extern "C" fn kuarsa_call(request: *const c_char) -> *mut c_char {
         let data = CStr::from_ptr(request).to_bytes();
         let req = serde_json::from_slice(data)?;
         dispatch(req)
-    }).unwrap_or_else(|_| Err(Error::other("Internal error")));
+    })
+    .unwrap_or_else(|_| Err(Error::other("Internal error")));
     let reply = result.unwrap_or_else(|error| json!({"error": error.to_string()}));
     CString::new(reply.to_string()).unwrap().into_raw()
 }

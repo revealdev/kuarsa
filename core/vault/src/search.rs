@@ -12,9 +12,15 @@ pub struct Hit<'a> {
 fn score(name: &str, needle: &str) -> Option<usize> {
     let stem = name.strip_suffix(".md").unwrap_or(name);
     let file = stem.rsplit('/').next()?;
-    if file == needle { return Some(0); }
-    if file.starts_with(needle) { return Some(1); }
-    if name.contains(needle) { return Some(2); }
+    if file == needle {
+        return Some(0);
+    }
+    if file.starts_with(needle) {
+        return Some(1);
+    }
+    if name.contains(needle) {
+        return Some(2);
+    }
     let mut rest = name;
     let mut gaps = 0;
     for c in needle.chars() {
@@ -30,7 +36,9 @@ impl Vault {
         const LIMIT: usize = 100;
         let needle = query.trim().to_lowercase();
         if !content || needle.is_empty() {
-            let mut matches: Vec<_> = self.notes.iter()
+            let mut matches: Vec<_> = self
+                .notes
+                .iter()
                 .filter_map(|(path, doc)| Some((score(&doc.name, &needle)?, path.as_str())))
                 .collect();
             if matches.len() > LIMIT {
@@ -38,14 +46,21 @@ impl Vault {
                 matches.truncate(LIMIT);
             }
             matches.sort_unstable();
-            return matches.into_iter().map(|(_, path)| Hit {
-                path, line: 0, excerpt: String::new(),
-            }).collect();
+            return matches
+                .into_iter()
+                .map(|(_, path)| Hit {
+                    path,
+                    line: 0,
+                    excerpt: String::new(),
+                })
+                .collect();
         }
         let mut hits = Vec::new();
         let pattern = needle.as_str();
         for (path, doc) in &self.notes {
-            if !doc.folded.contains(pattern) { continue; }
+            if !doc.folded.contains(pattern) {
+                continue;
+            }
             for (line, (source, folded)) in doc.text.lines().zip(doc.folded.lines()).enumerate() {
                 if let Some(pos) = folded.find(pattern) {
                     let skip = folded[..pos].chars().count().saturating_sub(36);
@@ -54,7 +69,9 @@ impl Vault {
                         line: line + 1,
                         excerpt: source.chars().skip(skip).take(128).collect(),
                     });
-                    if hits.len() == LIMIT { return hits; }
+                    if hits.len() == LIMIT {
+                        return hits;
+                    }
                 }
             }
         }

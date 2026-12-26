@@ -28,17 +28,29 @@ struct Document {
 
 impl Document {
     fn new(path: &str, text: String) -> Self {
-        let links = text.split("[[").skip(1)
+        let links = text
+            .split("[[")
+            .skip(1)
             .filter_map(|s| s.split_once("]]"))
             .map(|(target, _)| link_name(target))
             .filter(|name| !name.is_empty() && !name.contains('\n'))
             .collect();
-        Self { folded: text.to_lowercase(), text, name: path.to_lowercase(), links }
+        Self {
+            folded: text.to_lowercase(),
+            text,
+            name: path.to_lowercase(),
+            links,
+        }
     }
 }
 
 fn link_name(target: &str) -> String {
-    let name = target.split(['|', '#']).next().unwrap_or("").trim().to_lowercase();
+    let name = target
+        .split(['|', '#'])
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
     name.strip_suffix(".md").unwrap_or(&name).to_string()
 }
 
@@ -50,7 +62,10 @@ pub struct Listing<'a> {
 }
 
 fn invalid() -> Error {
-    Error::new(ErrorKind::InvalidInput, "Use a relative path without hidden or empty components.")
+    Error::new(
+        ErrorKind::InvalidInput,
+        "Use a relative path without hidden or empty components.",
+    )
 }
 
 fn markdown(name: &str) -> bool {
@@ -68,7 +83,10 @@ impl Vault {
     }
 
     pub fn open(root: &Path) -> io::Result<Self> {
-        let mut vault = Self { root: root.canonicalize()?, ..Self::default() };
+        let mut vault = Self {
+            root: root.canonicalize()?,
+            ..Self::default()
+        };
         vault.scan(&vault.root.clone())?;
         Ok(vault)
     }
@@ -160,11 +178,14 @@ impl Vault {
         let path = self.checked(name)?;
         let doc = self.notes.get_mut(name).ok_or_else(invalid)?;
         let mut temp = NamedTempFile::new_in(path.parent().ok_or_else(invalid)?)?;
-        temp.as_file().set_permissions(path.metadata()?.permissions())?;
+        temp.as_file()
+            .set_permissions(path.metadata()?.permissions())?;
         temp.write_all(body.as_bytes())?;
         temp.as_file().sync_all()?;
         if fs::read_to_string(&path)? != doc.text {
-            return Err(Error::other("Changed on disk. Save a copy to keep your edits."));
+            return Err(Error::other(
+                "Changed on disk. Save a copy to keep your edits.",
+            ));
         }
         temp.persist(path).map_err(|e| e.error)?;
         *doc = Document::new(name, body.into());
@@ -173,21 +194,39 @@ impl Vault {
 
     pub fn resolve(&self, from: &str, target: &str) -> Option<&str> {
         let name = link_name(target);
-        let beside = from.rsplit_once('/').map(|(dir, _)| format!("{}/{name}", dir.to_lowercase()));
-        self.targets.get(&name)?.iter().min_by_key(|path| {
-            let key = link_name(path);
-            if beside.as_ref() == Some(&key) { 0 } else if key == name { 1 } else { 2 }
-        }).map(String::as_str)
+        let beside = from
+            .rsplit_once('/')
+            .map(|(dir, _)| format!("{}/{name}", dir.to_lowercase()));
+        self.targets
+            .get(&name)?
+            .iter()
+            .min_by_key(|path| {
+                let key = link_name(path);
+                if beside.as_ref() == Some(&key) {
+                    0
+                } else if key == name {
+                    1
+                } else {
+                    2
+                }
+            })
+            .map(String::as_str)
     }
 
     pub fn backlinks(&self, path: &str) -> Vec<&str> {
         let file = link_name(path.rsplit('/').next().unwrap_or(path));
         let full = link_name(path);
-        self.notes.iter().filter_map(|(name, doc)| {
-            (name != path && doc.links.iter().any(|target| {
-                (target == &file || target == &full) && self.resolve(name, target) == Some(path)
-            })).then_some(name.as_str())
-        }).collect()
+        self.notes
+            .iter()
+            .filter_map(|(name, doc)| {
+                (name != path
+                    && doc.links.iter().any(|target| {
+                        (target == &file || target == &full)
+                            && self.resolve(name, target) == Some(path)
+                    }))
+                .then_some(name.as_str())
+            })
+            .collect()
     }
 }
 
@@ -217,7 +256,8 @@ mod tests {
         for bad in ["/etc/x.md", "../x.md", ".git/x.md", "a.txt", "a/../b.md"] {
             assert!(v.create(bad, false, "").is_err());
         }
-        #[cfg(unix)] {
+        #[cfg(unix)]
+        {
             std::os::unix::fs::symlink(root.path(), root.path().join("loop"))?;
             assert!(v.create("loop/a.md", false, "").is_err());
         }

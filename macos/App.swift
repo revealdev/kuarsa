@@ -1,6 +1,6 @@
 import AppKit
 
-final class App: NSObject, NSApplicationDelegate, NSTextViewDelegate {
+final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDelegate {
     let ui = Workspace(frame: NSRect(x: 0, y: 0, width: 1100, height: 740))
     lazy var window = NSWindow(contentRect: ui.bounds, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                backing: .buffered, defer: false)
@@ -24,6 +24,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextViewDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         installMenus()
+        window.delegate = self
         window.title = "Kuarsa"
         window.minSize = NSSize(width: 830, height: 570)
         window.contentView = ui
@@ -44,6 +45,8 @@ final class App: NSObject, NSApplicationDelegate, NSTextViewDelegate {
         } catch { report(error) }
     }
 
+    func windowShouldClose(_ sender: NSWindow) -> Bool { save() }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         save() ? .terminateNow : .terminateCancel
@@ -51,6 +54,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextViewDelegate {
 
     func bind() {
         editor.delegate = self
+        ui.reader.follow = { [weak self] in self?.follow($0) }
+        ui.reader.exit = { [weak self] in self?.reading(false) }
+        ui.read.clicked = { [weak self] in self?.run("read") }
         editor.command = { [weak self] in self?.run($0) }
         editor.status = { [weak self] mode in self?.ui.mode.stringValue = mode }
         editor.follow = { [weak self] in self?.follow($0) }
@@ -102,6 +108,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextViewDelegate {
 
     func open(_ url: URL, preferred: String? = nil) {
         guard !busy, save() else { return }
+        reading(false)
         busy = true
         editor.isEditable = false
         ui.state.stringValue = "Indexing…"
@@ -143,10 +150,15 @@ final class App: NSObject, NSApplicationDelegate, NSTextViewDelegate {
                 history.append(old)
                 future.removeAll()
             }
+            reading(false)
             note = path
             if !proof { defaults.set(path, forKey: "note") }
             tree.reveal(path)
-            files.display(tree.visible(), selecting: path)
+            if let index = files.rows.firstIndex(where: { $0.path == path }) {
+                files.choose(index)
+            } else {
+                files.display(tree.visible(), selecting: path)
+            }
             ui.scroll.isHidden = false
             ui.empty.isHidden = true
             ui.title.stringValue = (path as NSString).deletingPathExtension.replacingOccurrences(of: "/", with: "   ›   ")
@@ -216,6 +228,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextViewDelegate {
     @objc func toggleVim() { setVim(!editor.vim) }
 
     func setVim(_ on: Bool) {
+        reading(false)
         ui.vim.state = on ? .on : .off
         editor.vim = on
         treePrefix = ""

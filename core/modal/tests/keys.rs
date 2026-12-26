@@ -14,8 +14,18 @@ fn unicode_and_preferred_column() {
 #[test]
 fn leader_and_cancel() {
     let mut vim = Vim::default();
-    for (key, action) in [(" ", ""), ("f", ""), ("f", "files"), (" ", ""), ("/", "search"),
-                          (" ", ""), ("e", "tree"), (" ", ""), ("esc", ""), ("i", "")] {
+    for (key, action) in [
+        (" ", ""),
+        ("f", ""),
+        ("f", "files"),
+        (" ", ""),
+        ("/", "search"),
+        (" ", ""),
+        ("e", "tree"),
+        (" ", ""),
+        ("esc", ""),
+        ("i", ""),
+    ] {
         assert_eq!(vim.key(None, 0, key).action, action);
     }
     assert_eq!(vim.key(None, 0, "esc").mode, "NORMAL");
@@ -43,4 +53,19 @@ fn word_and_line_motions() {
     vim.key(None, 8, "g");
     assert_eq!(vim.key(None, 8, "g").cursor, 0);
     assert_eq!(vim.key(None, 0, "o").cursor, 8);
+}
+
+#[test]
+fn change_inner_word_without_eating_spaces() {
+    let mut vim = Vim::default();
+    vim.key(Some("a blue sky"), 4, "c");
+    vim.key(None, 4, "i");
+    let change = vim.key(None, 4, "w");
+    assert_eq!((change.start, change.length), (2, 4));
+    assert_eq!(change.mode, "INSERT");
+    vim.key(Some("a blue sky"), 2, "esc");
+    vim.key(None, 2, "d");
+    vim.key(None, 2, "a");
+    let delete = vim.key(None, 2, "w");
+    assert_eq!((delete.start, delete.length), (2, 5));
 }

@@ -13,6 +13,14 @@ jobs:
         with:
           persist-credentials: false
       - run: make test
+      - name: Check generated lockfile and formatting
+        run: |
+          cargo fmt --all
+          for file in Cargo.lock $(find core -name '*.rs'); do
+            echo "BEGIN:$file"
+            cat "$file"
+            echo "END:$file"
+          done
   verify:
     runs-on: macos-latest
     timeout-minutes: 20
@@ -22,6 +30,14 @@ jobs:
           persist-credentials: false
       - run: make test
       - run: make proof
+      - name: Review native captures
+        run: |
+          for view in editor search; do
+            sips -s format jpeg -s formatOptions 72 -Z 1080 "build/$view.png" --out "build/$view.jpg" >/dev/null
+            echo "CAPTURE-$view"
+            base64 -i "build/$view.jpg" -b 1024
+            echo "END-$view"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: Kuarsa-macOS

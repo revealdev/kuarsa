@@ -1,5 +1,5 @@
 [workspace]
-members = ["core/vault", "core/modal", "core/bridge", "app"]
+members = ["core/vault", "core/modal", "app"]
 resolver = "2"
 
 [workspace.package]

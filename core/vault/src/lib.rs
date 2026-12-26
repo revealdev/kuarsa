@@ -98,10 +98,15 @@ impl Vault {
                 continue;
             }
             let path = entry.path();
-            let Some(name) = path.strip_prefix(&self.root).unwrap().to_str() else {
+            let relative = path.strip_prefix(&self.root).unwrap();
+            let Some(name) = relative.to_str() else {
                 self.skipped += 1;
                 continue;
             };
+            #[cfg(windows)]
+            let normalized = name.replace('\\', "/");
+            #[cfg(windows)]
+            let name = normalized.as_str();
             let kind = entry.file_type()?;
             if kind.is_dir() {
                 self.folders.insert(name.to_string());
@@ -145,7 +150,7 @@ impl Vault {
         Ok(path)
     }
 
-    // Finder operations run in AppKit after path and on-disk revision checks.
+    // File management in the desktop app requires path and on-disk revision checks.
     pub fn location(&self, name: &str, existing: bool) -> io::Result<PathBuf> {
         let path = self.checked(name)?;
         if !markdown(name) {

@@ -1,4 +1,4 @@
-"""Enforce the Rust feature graph and the single native bridge."""
+"""Enforce the Rust feature graph and keep UI code out of the feature crates."""
 import json
 import pathlib
 import subprocess
@@ -10,7 +10,6 @@ allowed = {
     "kuarsa-vault": set(),
     "kuarsa-modal": set(),
     "kuarsa": {"kuarsa-modal", "kuarsa-vault"},
-    "kuarsa-bridge": {"kuarsa-modal", "kuarsa-vault"},
 }
 actual = {
     p["name"]: {d["name"] for d in p["dependencies"] if d.get("path")}
@@ -18,10 +17,12 @@ actual = {
 }
 if actual != allowed:
     raise SystemExit(f"Unexpected feature dependencies {actual}")
+for package in meta["packages"]:
+    if package["name"] != "kuarsa" and any(
+        dep["name"].startswith("iced") for dep in package["dependencies"]
+    ):
+        raise SystemExit("Iced belongs in the app crate")
 for source in pathlib.Path("core").rglob("*.rs"):
     if "#[path" in source.read_text() or "include!(" in source.read_text():
         raise SystemExit(f"Cross-crate source inclusion in {source}")
-for source in pathlib.Path("macos").rglob("*.swift"):
-    if source.name != "Core.swift" and "kuarsa_" in source.read_text():
-        raise SystemExit(f"Raw bridge call in {source}")
 print("Dependency boundaries passed")

@@ -9,6 +9,7 @@ meta = json.loads(subprocess.check_output(
 allowed = {
     "kuarsa-vault": set(),
     "kuarsa-modal": set(),
+    "kuarsa": {"kuarsa-modal", "kuarsa-vault"},
     "kuarsa-bridge": {"kuarsa-modal", "kuarsa-vault"},
 }
 actual = {

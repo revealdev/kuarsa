@@ -4,6 +4,8 @@ BIN = $(APP)/Contents/MacOS
 
 test:
 	python3 scripts/boundaries.py
+	cargo generate-lockfile
+	@echo BEGIN-LOCK && cat Cargo.lock && echo END-LOCK
 	cargo test --workspace --locked -- --nocapture
 
 app:

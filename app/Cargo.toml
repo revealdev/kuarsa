@@ -1,0 +1,19 @@
+[package]
+name = "kuarsa"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kuarsa-modal = { path = "../core/modal" }
+kuarsa-vault = { path = "../core/vault" }
+iced = { version = "0.14.0", default-features = false, features = [
+    "advanced", "crisp", "markdown", "svg", "tiny-skia", "tokio", "x11", "wayland",
+] }
+dirs = "6"
+png = "0.17"
+rfd = "0.15"
+serde.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+trash = "5"

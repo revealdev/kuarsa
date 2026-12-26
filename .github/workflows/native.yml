@@ -1,0 +1,24 @@
+name: Native checks
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: make test
+      - run: make proof
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kuarsa-macOS
+          path: |
+            build/*.png
+            build/Kuarsa.zip
+          if-no-files-found: error

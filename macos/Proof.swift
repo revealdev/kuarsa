@@ -4,12 +4,32 @@ extension App {
     // Run against a disposable starter vault only. These are the live AppKit views.
     func exercise() {
         precondition(proof && !editor.vim && note == "Welcome.md")
+        func key(_ value: String, _ code: UInt16) {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                         timestamp: ProcessInfo.processInfo.systemUptime,
+                                         windowNumber: window.windowNumber, context: nil,
+                                         characters: value, charactersIgnoringModifiers: value,
+                                         isARepeat: false, keyCode: code)!
+            window.sendEvent(event)
+        }
+        select("Reading list.md")
+        key("j", 38)
+        key(" ", 49)
+        precondition(editor.string.hasPrefix("j #"))
+        select("Welcome.md")
         setVim(true)
-        editor.press(" ")
-        editor.press("e")
+        key(" ", 49)
+        key("e", 14)
         precondition(window.firstResponder === files)
-        for key in ["g","g","l","j","h","l","j","k","l"] { _ = treeKey(key) }
+        for (token, code) in [("g",5),("g",5),("l",37),("j",38),("h",4),
+                              ("l",37),("j",38),("k",40),("l",37)] {
+            key(token, UInt16(code))
+        }
         precondition(note == "Journal/First light.md")
+        key("w", 13)
+        key("d", 2)
+        key("w", 13)
+        precondition(editor.string.hasPrefix("# light"))
         editor.press("A")
         editor.insertText(" Check the tide.", replacementRange: editor.selectedRange())
         editor.press("esc")
@@ -22,15 +42,17 @@ extension App {
         precondition(!ui.readPane.isHidden && !ui.reader.string.contains("[["))
         snapshot("reading")
         run("read")
-        editor.press(" ")
-        editor.press("/")
+        key(" ", 49)
+        key("/", 44)
         precondition(picker.kind == "search" && !picker.isHidden)
         picker.query.stringValue = "tide"
         query("tide")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             precondition(self.picker.results.rows.count >= 3)
             self.snapshot("search")
-            self.picker.results.activate(self.picker.results.rows[0])
+            self.picker.results.activate(self.picker.results.rows[2])
+            precondition(self.note == "Journal/Tide pools.md")
+            precondition(self.editor.selectedRange().location == "# Tide pools\n\n".utf16.count)
             precondition(self.picker.isHidden && self.window.firstResponder === self.editor)
             print("PASS native tree, modal editing, save, search and result focus")
             NSApp.terminate(nil)

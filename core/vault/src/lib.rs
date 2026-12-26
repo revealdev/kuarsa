@@ -145,6 +145,23 @@ impl Vault {
         Ok(path)
     }
 
+    // Finder operations run in AppKit after path and on-disk revision checks.
+    pub fn location(&self, name: &str, existing: bool) -> io::Result<PathBuf> {
+        let path = self.checked(name)?;
+        if !markdown(name) {
+            return Err(invalid());
+        }
+        if existing {
+            let doc = self.notes.get(name).ok_or_else(invalid)?;
+            if !path.is_file() || fs::read_to_string(&path)? != doc.text {
+                return Err(Error::other("Changed on disk. Refresh the vault first."));
+            }
+        } else if path.try_exists()? {
+            return Err(Error::new(ErrorKind::AlreadyExists, "Name already in use"));
+        }
+        Ok(path)
+    }
+
     pub fn create(&mut self, name: &str, folder: bool, body: &str) -> io::Result<()> {
         let path = self.checked(name)?;
         if folder {
@@ -241,10 +258,13 @@ mod tests {
         v.create("Ideas", true, "")?;
         v.create("Ideas/α.md", false, "one")?;
         assert!(v.create("Ideas/α.md", false, "oops").is_err());
+        assert!(v.location("Ideas/α.md", false).is_err());
+        assert!(v.location("Ideas/α.md", true).is_ok());
         v.save("Ideas/α.md", "two")?;
         assert_eq!(Vault::open(root.path())?.read("Ideas/α.md")?, "two");
         fs::write(root.path().join("Ideas/α.md"), "outside")?;
         assert!(v.save("Ideas/α.md", "three").is_err());
+        assert!(v.location("Ideas/α.md", true).is_err());
         assert_eq!(v.read("Ideas/α.md")?, "outside");
         Ok(())
     }

@@ -83,7 +83,7 @@ extension App {
         picker.generation += 1
         picker.isHidden = true
         ui.shade.isHidden = true
-        if note != nil { window.makeFirstResponder(editor) }
+        if note != nil { editor.resetMode(); window.makeFirstResponder(editor) }
         else { focusTree() }
     }
 
@@ -91,6 +91,7 @@ extension App {
         picker.pending?.cancel()
         picker.generation += 1
         let generation = picker.generation, kind = picker.kind, path = note ?? ""
+        picker.results.query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         picker.results.display([])
         picker.hint.stringValue = "Searching…"
         let item = DispatchWorkItem {

@@ -37,6 +37,7 @@ fn dispatch(req: Value) -> Result<Value, Error> {
             *vault = Vault::open(Path::new(path()?))?;
             json!(vault.list())
         }
+        "location" => json!({"url": vault.location(path()?, req["existing"] == true)?}),
         "read" => json!({"text": vault.read(path()?)?}),
         "links" => json!({"paths": vault.backlinks(path()?)}),
         "resolve" => json!({"path": vault.resolve(path()?, field("target")?)}),

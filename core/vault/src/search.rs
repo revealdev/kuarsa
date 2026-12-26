@@ -92,3 +92,26 @@ fn ranked_and_live() -> std::io::Result<()> {
     assert!(vault.search("éto", true).is_empty());
     Ok(())
 }
+
+#[test]
+fn large_vault_queries() {
+    use std::time::Instant;
+
+    let mut v = Vault::default();
+    let body = "An ordinary line in a field journal.\n".repeat(28);
+    for n in 0..10_000 {
+        let name = format!("Journal/Walk-{n:04}.md");
+        v.index(&name, format!("{body}trail {n:04}"));
+    }
+    let now = Instant::now();
+    let files = v.search("wk9999", false);
+    let fuzzy = now.elapsed();
+    assert_eq!(files[0].path, "Journal/Walk-9999.md");
+    let now = Instant::now();
+    let matches = v.search("trail 9999", true);
+    let content = now.elapsed();
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].line, 29);
+    assert_eq!(v.search("ordinary", true).len(), 100);
+    println!("10k warm index: fuzzy {fuzzy:?}, full text {content:?}");
+}

@@ -28,6 +28,8 @@ extension App {
         add(file, "Refresh Vault", "r", "refresh")
         add(file, "Save", "s", "save")
         add(file, "Save a Copy…", "s", "copy", shift: true)
+        add(file, "Rename or Move Note…", "", "rename")
+        add(file, "Move Note to Trash…", "", "trash")
         add(file, "Show in Finder", "", "reveal")
         let edit = menu("Edit")
         for (title, name, key) in [("Undo","undo:","z"),("Redo","redo:","Z"),("Cut","cut:","x"),
@@ -70,6 +72,7 @@ extension App {
         case "refresh": if let root { open(root, preferred: note) }
         case "save": save()
         case "copy": if note != nil { create(folder: false, proposed: "Copy", copy: true) }
+        case "rename", "trash": manageNote(trash: action == "trash")
         case "reveal":
             if let root { NSWorkspace.shared.activateFileViewerSelecting([root.appendingPathComponent(note ?? "")]) }
         case "new", "folder": create(folder: action == "folder")
@@ -143,6 +146,40 @@ extension App {
         guard dialog.runModal() == .alertFirstButtonReturn else { return nil }
         let trimmed = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    func manageNote(trash: Bool) {
+        guard let path = note, let root, save() else { return }
+        var destination: String?
+        if trash {
+            let alert = NSAlert()
+            alert.messageText = "Move \(path) to Trash?"
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Move to Trash")
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        } else {
+            guard var name = prompt("Rename or Move Note", value: path, button: "Move") else { return }
+            if !name.lowercased().hasSuffix(".md") { name += ".md" }
+            if name == path { return }
+            destination = name
+        }
+        func location(_ name: String, existing: Bool) throws -> URL {
+            let result = try Core.call("location", ["path": name, "existing": existing])
+            guard let url = result["url"] as? String else { throw CoreError(message: "Invalid path") }
+            return URL(fileURLWithPath: url)
+        }
+        do {
+            try Core.io.sync {
+                let source = try location(path, existing: true)
+                if let destination {
+                    try FileManager.default.moveItem(at: source, to: location(destination, existing: false))
+                } else {
+                    try FileManager.default.trashItem(at: source, resultingItemURL: nil)
+                }
+            }
+            showEmpty()
+            open(root, preferred: destination)
+        } catch { report(error) }
     }
 
     func create(folder: Bool, proposed: String = "", copy: Bool = false) {

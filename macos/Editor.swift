@@ -126,6 +126,7 @@ final class Editor: NSTextView {
         } else {
             if vim && mode != "INSERT" { resetMode() }
             super.mouseDown(with: event)
+            if vim { status(mode) }
         }
     }
 

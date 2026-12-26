@@ -230,6 +230,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDe
     func setVim(_ on: Bool) {
         reading(false)
         ui.vim.state = on ? .on : .off
+        defaults.register(defaults: ["ApplePressAndHoldEnabled": !on])
         editor.vim = on
         treePrefix = ""
         if !proof { defaults.set(on, forKey: "vim") }

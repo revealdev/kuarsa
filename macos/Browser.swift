@@ -40,6 +40,7 @@ private final class Cell: NSView {
 
 final class Browser: NSTableView, NSTableViewDelegate, NSTableViewDataSource {
     var rows = [Row]()
+    var query = ""
     var handle: (String) -> Bool = { _ in false }
     var activate: (Row) -> Void = { _ in }
     var current: Row? { rows.indices.contains(selectedRow) ? rows[selectedRow] : nil }
@@ -104,7 +105,17 @@ final class Browser: NSTableView, NSTableViewDelegate, NSTableViewDataSource {
         cell.title.stringValue = row.title
         cell.title.font = .systemFont(ofSize: 13, weight: row.folder ? .medium : .regular)
         cell.detail.isHidden = row.detail.isEmpty
-        cell.detail.stringValue = row.detail
+        let detail = NSMutableAttributedString(string: row.detail, attributes: [
+            .font: NSFont.systemFont(ofSize: 11.5), .foregroundColor: Ink.muted
+        ])
+        if !query.isEmpty {
+            let range = (row.detail as NSString).range(of: query, options: .caseInsensitive)
+            if range.location != NSNotFound {
+                detail.addAttributes([.font: NSFont.boldSystemFont(ofSize: 11.5),
+                                      .foregroundColor: Ink.accent], range: range)
+            }
+        }
+        cell.detail.attributedStringValue = detail
         cell.needsLayout = true
         return cell
     }

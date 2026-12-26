@@ -4,8 +4,6 @@ BIN = $(APP)/Contents/MacOS
 
 test:
 	python3 scripts/boundaries.py
-	cargo generate-lockfile
-	@echo BEGIN-LOCK && cat Cargo.lock && echo END-LOCK
 	cargo test --workspace --locked -- --nocapture
 
 app:
@@ -25,3 +23,4 @@ proof: app
 	$(BIN)/Kuarsa --proof
 	test -s build/editor.png && test -s build/search.png && test -s build/reading.png
 	ditto -c -k --keepParent $(APP) build/Kuarsa.zip
+

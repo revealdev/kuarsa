@@ -192,8 +192,9 @@ impl Editor {
     pub fn target(&self) -> Option<String> {
         let s = self.content.text();
         let i = offset(&s, self.content.cursor().position);
-        links(&s).find(|(start, end, _)| (*start..*end).contains(&i))
-            .map(|(_, _, link)| link.to_owned())
+        let target = links(&s).find(|(start, end, _)| (*start..*end).contains(&i))
+            .map(|(_, _, link)| link.to_owned());
+        target
     }
 }
 

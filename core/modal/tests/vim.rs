@@ -44,3 +44,24 @@ fn external_change_prevents_host_save_and_keeps_recovery_text() -> io::Result<()
     assert_eq!(vim.copy()?, "🐚 sea\n");
     Ok(())
 }
+
+#[test]
+fn host_navigation_keeps_registers_and_checks_hidden_edits() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let first = dir.path().join("Notes.md");
+    let second = dir.path().join("Tide pools.md");
+    fs::write(&first, "[[Tide pools|shore]]\n")?;
+    fs::write(&second, "sea\n")?;
+    let mut vim = Session::launch(dir.path(), &first, 1, 3)?;
+    vim.send(b"gf")?;
+    wait(|| vim.events().unwrap().iter().any(|event| event.0 == "follow:Tide pools|shore"));
+    vim.send(b"\"ayy:echo 'yanked'\r")?;
+    wait(|| vim.screen().contents().contains("yanked"));
+    vim.open(&second, 1)?;
+    vim.send(b"\"ap")?;
+    wait(|| vim.copy().is_ok_and(|s| s.contains("shore")));
+    vim.open(&first, 1)?;
+    assert!(vim.save(&first, true).is_err());
+    assert_eq!(fs::read_to_string(&second)?, "sea\n");
+    Ok(())
+}

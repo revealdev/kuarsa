@@ -374,7 +374,7 @@ impl App {
             .on_action(Message::Edit)
             .highlight_with::<Syntax>((), |format, _| *format)
             .key_binding(move |press| {
-                if blocked || shortcut(&press.key, press.modifiers, false).is_some() {
+                if blocked || shortcut(&press.key, press.modifiers).is_some() {
                     None
                 } else {
                     text_editor::Binding::from_key_press(press)

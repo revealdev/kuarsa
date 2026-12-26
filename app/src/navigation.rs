@@ -261,7 +261,7 @@ impl App {
                 if key.as_ref() == Key::Character("v") {
                     return Ok(iced::clipboard::read().map(|s| Message::Terminal(Input::Paste(s))));
                 }
-                if let Some(action) = shortcut(&key, modifiers, false) {
+                if let Some(action) = shortcut(&key, modifiers) {
                     return self.command(action);
                 }
                 return Ok(Task::none());
@@ -297,7 +297,7 @@ impl App {
             }
             return Ok(Task::none());
         }
-        if let Some(action) = shortcut(&key, modifiers, false) {
+        if let Some(action) = shortcut(&key, modifiers) {
             return self.command(action);
         }
         if self.tree.is_some() {
@@ -349,13 +349,11 @@ impl App {
     }
 }
 
-pub fn shortcut(key: &Key, modifiers: Modifiers, vim: bool) -> Option<&'static str> {
+pub fn shortcut(key: &Key, modifiers: Modifiers) -> Option<&'static str> {
     let Key::Character(c) = key.as_ref() else {
         return None;
     };
-    if !modifiers.command()
-        || (vim && modifiers.control() && matches!(c, "r" | "o" | "i" | "h" | "u" | "d"))
-    {
+    if !modifiers.command() {
         return None;
     }
     Some(match (c, modifiers.shift()) {

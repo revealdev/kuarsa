@@ -85,14 +85,19 @@ augroup kuarsa_host
 augroup END
 " Keep normal gf outside a wiki target.
 function! s:goto() abort
-  let before = strpart(getline('.'), 0, col('.'))
-  let after = strpart(getline('.'), col('.') - 1)
-  if before =~ '\[\[[^]]*(30, function('s:request'), {'repeat': -1})
- && after =~ '^[^[]*\]\]'
-    call s:emit('follow')
-  else
-    normal! gf
-  endif
+  let start = 0
+  while 1
+    let [target, left, right] = matchstrpos(getline('.'), '\[\[.\{-}\]\]', start)
+    if left < 0
+      normal! gf
+      return
+    endif
+    if col('.') - 1 >= left && col('.') - 1 < right
+      call s:emit('follow:' . strpart(target, 2, strlen(target) - 4))
+      return
+    endif
+    let start = right
+  endwhile
 endfunction
 nnoremap <silent> gf <Cmd>call <SID>goto()<CR>
 call s:baseline()

@@ -4,8 +4,6 @@ BIN = $(APP)/Contents/MacOS
 
 test:
 	python3 scripts/boundaries.py
-	cargo generate-lockfile
-	@echo BEGIN-LOCK && cat Cargo.lock && echo END-LOCK
 	@cargo fmt -p kuarsa -p kuarsa-markdown -p kuarsa-modal -- --emit stdout
 	@echo END-FMT
 	cargo test --workspace --locked -- --nocapture

@@ -104,7 +104,7 @@ impl App {
                 }
                 let events = vim.session.events()?;
                 let mut actions = Vec::new();
-                for Event(action, path, line, col) in events {
+                for Event(action, path, _, _) in events {
                     let relative = path.strip_prefix(&self.book.prefs.root).ok()
                         .and_then(|p| p.to_str()).unwrap_or("");
                     match action.as_str() {
@@ -120,17 +120,12 @@ impl App {
                             }
                         }
                         "changed" if relative == self.book.prefs.note => vim.dirty = Some(Instant::now()),
-                        "follow" => {
-                            self.book.editor.load(&vim.session.copy()?);
-                            let pos = text_editor_position(line, col);
-                            self.book.editor.content.move_to(iced::widget::text_editor::Cursor {
-                                position: pos, selection: None,
-                            });
-                            actions.push("follow");
+                        target if target.starts_with("follow:") => {
+                            actions.push(Message::Follow(target[7..].to_owned()));
                         }
                         _ => {
                             if let Some(&(_, command)) = kuarsa_modal::LEADER.iter().find(|(_, a)| *a == action) {
-                                actions.push(command);
+                                actions.push(Message::Command(command));
                             }
                         }
                     }
@@ -141,17 +136,13 @@ impl App {
                 }
                 let mut tasks = Vec::new();
                 for action in actions {
-                    tasks.push(self.command(action)?);
+                    tasks.push(self.handle(action)?);
                 }
                 return Ok(Task::batch(tasks));
             }
         }
         Ok(Task::none())
     }
-}
-
-fn text_editor_position(line: usize, col: usize) -> iced::widget::text_editor::Position {
-    iced::widget::text_editor::Position { line: line.saturating_sub(1), column: col.saturating_sub(1) }
 }
 
 impl Terminal {

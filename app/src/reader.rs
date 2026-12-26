@@ -1,6 +1,6 @@
 //! Native rendering of sanitized CommonMark and GFM documents.
 use crate::{appearance::*, App, Message};
-use iced::widget::{column, container, image, operation, rich_text, row, scrollable, sensor, svg, text, Column, Row, Space};
+use iced::widget::{container, image, operation, rich_text, row, scrollable, sensor, svg, text, Column, Row, Space};
 use iced::{border, font, Alignment, Element, Fill, Font, Task};
 use kuarsa::notebook::Notebook;
 use kuarsa_markdown::{decode, local, Document, Element as Node};
@@ -246,6 +246,6 @@ fn inline<'a>(node: &'a Node, mut style: Style, spans: &mut Vec<text::Span<'a, L
 }
 
 fn paragraph(spans: Vec<text::Span<'_, Link>>, size: u16) -> View<'_> {
-    rich_text(spans).size(size).line_height(text::LineHeight::Relative(1.45))
+    rich_text(spans).size(f32::from(size)).line_height(text::LineHeight::Relative(1.45))
         .on_link_click(|link| Message::Reader(Input::Link(link))).into()
 }

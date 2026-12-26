@@ -9,7 +9,8 @@ meta = json.loads(subprocess.check_output(
 allowed = {
     "kuarsa-vault": set(),
     "kuarsa-modal": set(),
-    "kuarsa": {"kuarsa-modal", "kuarsa-vault"},
+    "kuarsa-markdown": set(),
+    "kuarsa": {"kuarsa-modal", "kuarsa-vault", "kuarsa-markdown"},
 }
 actual = {
     p["name"]: {d["name"] for d in p["dependencies"] if d.get("path")}

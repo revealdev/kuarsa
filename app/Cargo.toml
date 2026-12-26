@@ -5,11 +5,14 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+kuarsa-markdown = { path = "../core/markdown" }
+open = "5"
 kuarsa-modal = { path = "../core/modal" }
 kuarsa-vault = { path = "../core/vault" }
 iced = { version = "0.14.0", default-features = false, features = [
-    "advanced", "crisp", "markdown", "svg", "tiny-skia", "tokio", "x11", "wayland",
+    "advanced", "crisp", "markdown", "image-without-codecs", "svg", "tiny-skia", "tokio", "x11", "wayland",
 ] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
 dirs = "6"
 png = "0.17"
 rfd = "0.15"

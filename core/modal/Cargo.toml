@@ -5,5 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+portable-pty = "0.9"
 serde.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+vt100 = "0.15.2"
 unicode-segmentation = "1"

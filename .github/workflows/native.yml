@@ -1,7 +1,7 @@
 name: Native checks
 on:
   push:
-    branches: [main, 'feat/**']
+    branches: [main]
   pull_request:
 permissions:
   contents: read
@@ -22,14 +22,6 @@ jobs:
           persist-credentials: false
       - run: make test
       - run: make proof
-      - name: Review native captures
-        run: |
-          for view in editor search reading compact; do
-            sips -s format jpeg -s formatOptions 72 -Z 1080 "build/$view.png" --out "build/$view.jpg" >/dev/null
-            echo "CAPTURE-$view"
-            base64 -i "build/$view.jpg" -b 1024
-            echo "END-$view"
-          done
       - uses: actions/upload-artifact@v4
         with:
           name: Kuarsa-macOS

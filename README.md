@@ -4,6 +4,8 @@ A local Markdown notebook for macOS 14 and later, built with Rust and AppKit.
 Open a folder, write in plain text and connect notes with `[[wiki links]]`.
 Vim mode is optional and starts off.
 
+![Kuarsa editing a note on macOS](docs/editor.jpg)
+
 ## Run on your Mac
 
 Install Xcode Command Line Tools, a recent stable Rust toolchain and Python 3.
@@ -44,6 +46,8 @@ Short names prefer a nearby note, then a root note, then the first matching
 path. Use the full vault-relative name to disambiguate. Following a missing
 link opens a creation prompt. The reading view handles headings, emphasis,
 lists, tasks, quotes, code and wiki links. It implements a Markdown subset.
+
+![Searching the vault](docs/search.jpg)
 
 ## Vim mode
 

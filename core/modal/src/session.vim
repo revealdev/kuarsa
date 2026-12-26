@@ -29,10 +29,10 @@ function! s:save(path) abort
   if !&modified
     return
   endif
-  if &buftype !=# '' || expand('%:p') !=# a:path || get(b:, 'kuarsa_file', '') !=# a:path
+  if &buftype !=# '' || resolve(expand('%:p')) !=# resolve(a:path) || !exists('b:kuarsa_base')
     throw 'Use :write to save this Vim buffer before switching notes.'
   endif
-  if !filereadable(a:path) || resolve(a:path) !=# b:kuarsa_real || readfile(a:path, 'b') !=# b:kuarsa_base
+  if !filereadable(a:path) || getftype(a:path) ==# 'link' || resolve(a:path) !=# b:kuarsa_real || readfile(a:path, 'b') !=# b:kuarsa_base
     throw 'Changed on disk. Save a copy to keep your Vim edits.'
   endif
   silent update
@@ -51,7 +51,7 @@ function! s:request(timer) abort
       let eol = &fileformat ==# 'dos' ? "\r\n" : "\n"
       let reply.text = join(getline(1, '$'), eol) . (&endofline ? eol : '')
     elseif req.op ==# 'open'
-      if expand('%:p') !=# req.path
+      if resolve(expand('%:p')) !=# resolve(req.path)
         execute 'edit ' . fnameescape(req.path)
       endif
       if req.line > 0
@@ -60,7 +60,9 @@ function! s:request(timer) abort
       endif
       redraw!
     else
-      call s:save(req.path)
+      if req.op !=# 'ready'
+        call s:save(req.path)
+      endif
       if req.op ==# 'finish' && !empty(getbufinfo({'bufmodified': 1}))
         throw 'Other Vim buffers have unsaved changes. Use :wall or return to Vim.'
       endif

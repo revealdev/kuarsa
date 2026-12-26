@@ -93,3 +93,31 @@ fn block_insert_undo_and_redo() -> io::Result<()> {
     assert_eq!(fs::read_to_string(file)?, "#a\n#b\nc\n");
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn directory_aliases_are_equivalent_but_replaced_notes_are_not() -> io::Result<()> {
+    use std::os::unix::fs::symlink;
+
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("vault");
+    let alias = dir.path().join("alias");
+    fs::create_dir(&root)?;
+    symlink(&root, &alias)?;
+    let file = root.join("walk.md");
+    fs::write(&file, "lake\n")?;
+    let mut vim = Session::launch(&alias, &alias.join("walk.md"), 1, 1)?;
+    vim.send(b"Iblue \x1b")?;
+    wait(|| vim.copy().is_ok_and(|s| s == "blue lake\n"));
+    vim.save(&file, false)?;
+    assert_eq!(fs::read_to_string(&file)?, "blue lake\n");
+
+    vim.send(b"Ia \x1b")?;
+    wait(|| vim.copy().is_ok_and(|s| s == "a blue lake\n"));
+    let original = dir.path().join("original.md");
+    fs::rename(&file, &original)?;
+    symlink(&original, &file)?;
+    assert!(vim.save(&alias.join("walk.md"), true).is_err());
+    assert_eq!(fs::read_to_string(original)?, "blue lake\n");
+    Ok(())
+}

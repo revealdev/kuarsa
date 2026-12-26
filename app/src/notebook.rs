@@ -73,6 +73,7 @@ impl Notebook {
 
     pub fn open(&mut self, root: PathBuf, preferred: &str) -> io::Result<()> {
         self.save()?;
+        let root = root.canonicalize()?;
         let mut vault = Vault::open(&root)?;
         let notes = vault.list().notes;
         let name = notes

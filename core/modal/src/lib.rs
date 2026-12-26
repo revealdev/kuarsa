@@ -70,6 +70,18 @@ fn pty_size(rows: u16, cols: u16) -> PtySize {
     }
 }
 
+// macOS exposes its temporary directory under both /var and /private/var.
+// Resolve aliases in the directory only. Never follow a replaced note symlink.
+fn note_path(path: &Path) -> io::Result<PathBuf> {
+    let parent = path.parent().ok_or_else(|| io::Error::other("Missing note directory"))?;
+    let name = path.file_name().ok_or_else(|| io::Error::other("Missing note name"))?;
+    let note = parent.canonicalize()?.join(name);
+    if note.symlink_metadata()?.is_symlink() {
+        return Err(io::Error::other("The note is a symbolic link. Refresh the vault."));
+    }
+    Ok(note)
+}
+
 impl Session {
     pub fn launch(root: &Path, note: &Path, line: usize, column: usize) -> io::Result<Self> {
         let dir = tempfile::tempdir()?;
@@ -88,7 +100,7 @@ impl Session {
             .openpty(pty_size(24, 80))
             .map_err(io::Error::other)?;
         let mut cmd = CommandBuilder::new("vim");
-        cmd.cwd(root);
+        cmd.cwd(root.canonicalize()?);
         cmd.env("TERM", "xterm-256color");
         cmd.env("KUARSA_SESSION", dir.path());
         cmd.args([
@@ -108,7 +120,7 @@ impl Session {
         ]);
         cmd.arg(script);
         cmd.arg("--");
-        cmd.arg(note);
+        cmd.arg(note_path(note)?);
         let mut output = pair.master.try_clone_reader().map_err(io::Error::other)?;
         let input = pair.master.take_writer().map_err(io::Error::other)?;
         let child = pair.slave.spawn_command(cmd).map_err(|e| {
@@ -178,12 +190,12 @@ impl Session {
     }
 
     pub fn open(&mut self, path: &Path, line: usize) -> io::Result<()> {
-        self.request("open", path, line, 1).map(drop)
+        self.request("open", &note_path(path)?, line, 1).map(drop)
     }
 
     pub fn save(&mut self, path: &Path, finish: bool) -> io::Result<()> {
-        self.request(if finish { "finish" } else { "save" }, path, 0, 0)
-            .map(drop)
+        let op = if finish { "finish" } else { "save" };
+        self.request(op, &note_path(path)?, 0, 0).map(drop)
     }
 
     pub fn copy(&mut self) -> io::Result<String> {

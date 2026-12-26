@@ -81,6 +81,14 @@ final class Workspace: Surface {
         let inset = max(15, (w-x-760)/2)
         scroll.frame = NSRect(x: x+inset, y: 54, width: w-x-2*inset, height: h-94)
         readPane.frame = scroll.frame
+        // A text view attached before the first window layout can inherit
+        // its initial document width. Reflow to the actual clip view instead.
+        for (pane, text) in [(scroll, editor as NSTextView), (readPane, reader as NSTextView)] {
+            let available = pane.contentSize.width
+            if available > 0 && text.frame.width != available {
+                text.setFrameSize(NSSize(width: available, height: text.frame.height))
+            }
+        }
         empty.frame = NSRect(x: x, y: h/2-16, width: w-x, height: 32)
         separator.frame = NSRect(x: x+16, y: h-40, width: w-x-32, height: 1)
         mode.frame = NSRect(x: x+23, y: h-28, width: 132, height: 18)

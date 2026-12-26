@@ -58,7 +58,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDe
         ui.reader.exit = { [weak self] in self?.reading(false) }
         ui.read.clicked = { [weak self] in self?.run("read") }
         editor.command = { [weak self] in self?.run($0) }
-        editor.status = { [weak self] mode in self?.ui.mode.stringValue = mode }
+        editor.status = { [weak self] mode in self?.displayMode(mode) }
         editor.follow = { [weak self] in self?.follow($0) }
         files.handle = { [weak self] in self?.treeKey($0) ?? false }
         files.activate = { [weak self] row in self?.activate(row) }
@@ -220,9 +220,28 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextViewDe
         }
     }
 
+    func displayMode(_ mode: String) {
+        ui.mode.stringValue = mode
+        if let leader = mode.range(of: "SPC ") {
+            let prefix = String(mode[leader.upperBound...])
+            ui.position.stringValue = [
+                "": "f  Files     /  Search     e  Tree     ?  Help",
+                "f": "f  Open     n  New     s  Save     t  Tree",
+                "w": "h  Tree     l  Editor",
+                "b": "b  Open     l  Backlinks",
+                "s": "s  Search vault",
+                "t": "t  Toggle sidebar"
+            ][prefix] ?? ""
+        } else {
+            ui.position.stringValue = stats
+        }
+    }
+
+    var stats = ""
     func updateStats() {
         let words = editor.string.split(whereSeparator: { $0.isWhitespace }).count
-        ui.position.stringValue = "\(words) words     ·     Markdown"
+        stats = "\(words) words     ·     Markdown"
+        ui.position.stringValue = stats
     }
 
     @objc func toggleVim() { setVim(!editor.vim) }

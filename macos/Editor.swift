@@ -13,6 +13,7 @@ final class Editor: NSTextView {
 
     private static var body: [NSAttributedString.Key: Any] {
         let p = NSMutableParagraphStyle()
+        p.lineBreakMode = .byWordWrapping
         p.lineSpacing = 5
         p.paragraphSpacing = 5
         return [.font: NSFont.systemFont(ofSize: 16), .foregroundColor: Ink.body, .paragraphStyle: p]
@@ -27,10 +28,11 @@ final class Editor: NSTextView {
         isAutomaticLinkDetectionEnabled = false
         isContinuousSpellCheckingEnabled = false
         allowsUndo = true
+        minSize = .zero
         isVerticallyResizable = true
         isHorizontallyResizable = false
         maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        autoresizingMask = [.width]
+        autoresizingMask = []
         textContainer?.widthTracksTextView = true
         textContainerInset = NSSize(width: 22, height: 24)
         backgroundColor = Ink.paper

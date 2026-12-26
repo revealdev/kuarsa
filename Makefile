@@ -8,7 +8,9 @@ test:
 
 app:
 	MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --locked --release -p kuarsa-bridge
-	mkdir -p $(BIN)
+	mkdir -p $(BIN) $(APP)/Contents/Resources build/Kuarsa.iconset
+	xcrun swift scripts/icon.swift
+	iconutil -c icns build/Kuarsa.iconset -o $(APP)/Contents/Resources/Kuarsa.icns
 	cp macos/Info.plist $(APP)/Contents/
 	MACOSX_DEPLOYMENT_TARGET=14.0 xcrun swiftc -swift-version 5 -O -whole-module-optimization -import-objc-header macos/Kuarsa.h macos/*.swift \
 		-L target/release -lkuarsa_bridge -framework AppKit -framework Security -o $(BIN)/Kuarsa

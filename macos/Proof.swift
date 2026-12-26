@@ -37,6 +37,9 @@ extension App {
         let body = try! String(contentsOf: root!.appendingPathComponent(note!), encoding: .utf8)
         precondition(body.contains("Check the tide."))
         select("Welcome.md")
+        window.setContentSize(NSSize(width: 850, height: 630))
+        snapshot("compact")
+        window.setContentSize(NSSize(width: 1100, height: 740))
         snapshot("editor")
         run("read")
         precondition(!ui.readPane.isHidden && !ui.reader.string.contains("[["))
@@ -62,6 +65,11 @@ extension App {
     func snapshot(_ name: String) {
         ui.layoutSubtreeIfNeeded()
         window.display()
+        if name == "editor" || name == "compact" {
+            let textWidth = editor.textContainer!.containerSize.width
+            print("Layout", name, ui.scroll.contentSize.width, editor.bounds.width, textWidth)
+            precondition(textWidth <= ui.scroll.contentSize.width)
+        }
         let bitmap = ui.bitmapImageRepForCachingDisplay(in: ui.bounds)!
         ui.cacheDisplay(in: ui.bounds, to: bitmap)
         let png = bitmap.representation(using: .png, properties: [:])!
